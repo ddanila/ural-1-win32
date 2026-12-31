@@ -358,6 +358,8 @@ static BOOL CALLBACK guide_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         SendMessage(GetDlgItem(w, FIND), EM_LIMITTEXT, 95, 0);
         SendMessage(GetDlgItem(w, ITEMS), LB_SETHORIZONTALEXTENT, 270, 0);
         filter(w, (int)lp);
+        ShowWindow(w, SW_SHOW);
+        UpdateWindow(w);
         return TRUE;
     case WM_DRAWITEM:
         if (wp == DETAIL) {

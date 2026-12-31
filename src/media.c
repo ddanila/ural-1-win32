@@ -6,6 +6,7 @@ const char *program_names[PROGRAMS] = {
     "Film demonstration", "Magnetic recording", "Magnetic playback"};
 static HWND drives, info[3], buttons[10];
 static HWND boxes[2];
+static int band_half = 20;
 static int band_center[2] = {76, 210};
 static void repaint_band(int mag)
 {
@@ -13,8 +14,8 @@ static void repaint_band(int mag)
     GetClientRect(drives, &r);
     r.left = 22;
     r.right -= 22;
-    r.top = band_center[mag] - 20;
-    r.bottom = band_center[mag] + 20;
+    r.top = band_center[mag] - band_half;
+    r.bottom = band_center[mag] + band_half;
     InvalidateRect(drives, &r, FALSE);
 }
 
@@ -130,7 +131,9 @@ int safe_to_close(void)
     int answer;
     if (!run.changed)
         return 1;
-    answer = MessageBox(desk_window, "Save changes to the magnetic tape?\nNo discards the changes.",
+    answer = MessageBox(desk_window,
+                        "Save changes to the magnetic tape?\nNo discards the changes. Cancel keeps "
+                        "the tape mounted.",
                         "Ural-1", MB_YESNOCANCEL | MB_DEFBUTTON1 | MB_ICONQUESTION);
     return answer == IDNO || (answer == IDYES && save_magnetic(0));
 }
@@ -282,15 +285,17 @@ static uint64_t travel(int mag)
         pos += m->elapsed - m->tape_started - m->lag[mag];
     return pos;
 }
-static void roller(HDC dc, int x, int y, int phase)
+static void roller(HDC dc, int x, int y, int phase, int radius)
 {
     static const int spoke[] = {0, 4, 7, 8, 7, 4, 0, -4, -7, -8, -7, -4};
     int i;
-    Ellipse(dc, x - 11, y - 11, x + 12, y + 12);
-    Ellipse(dc, x - 8, y - 8, x + 9, y + 9);
+    int inner = radius - 3;
+    Ellipse(dc, x - radius, y - radius, x + radius + 1, y + radius + 1);
+    Ellipse(dc, x - inner, y - inner, x + inner + 1, y + inner + 1);
     for (i = 0; i < 12; i += 4) {
         MoveToEx(dc, x, y, NULL);
-        LineTo(dc, x + spoke[(phase + i) % 12], y - spoke[(phase + i + 3) % 12]);
+        LineTo(dc, x + inner * spoke[(phase + i) % 12] / 8,
+               y - inner * spoke[(phase + i + 3) % 12] / 8);
     }
     Ellipse(dc, x - 4, y - 4, x + 5, y + 5);
     {
@@ -303,7 +308,7 @@ static void transport(HDC dc, int mag)
 {
     int y = band_center[mag], x, k;
     RECT client;
-    int mid;
+    int mid, radius = band_half - 6, hub = 28 + radius;
     int mounted = (mag ? m->magnetic.zones : m->punched.zones) != NULL;
     int active = m->device && (m->device != URAL1_PUNCH) == mag;
     int phase = mounted && animations ? (int)((travel(mag) / 6000000) % 12) : 0;
@@ -312,25 +317,26 @@ static void transport(HDC dc, int mag)
     HGDIOBJ old = SelectObject(dc, GetStockObject(WHITE_BRUSH));
     GetClientRect(drives, &client);
     mid = client.right / 2;
-    SetRect(&r, 22, y - 20, 2 * mid - 22, y + 20);
+    SetRect(&r, 22, y - band_half, 2 * mid - 22, y + band_half);
     FillRect(dc, &r, GetStockObject(WHITE_BRUSH));
     FrameRect(dc, &r, GetStockObject(BLACK_BRUSH));
     if (mounted) {
-        RoundRect(dc, 30, y - 15, 2 * mid - 30, y + 16, 31, 31);
-        RoundRect(dc, 34, y - 10, 2 * mid - 34, y + 11, 21, 21);
-        for (x = 61 + phase; x < 2 * mid - 63; x += 12) {
+        int top = y - radius, bottom = y + radius;
+        RoundRect(dc, 26, top - 2, 2 * mid - 25, bottom + 3, 2 * radius + 5, 2 * radius + 5);
+        RoundRect(dc, 31, top + 3, 2 * mid - 30, bottom - 2, 2 * radius - 5, 2 * radius - 5);
+        for (x = hub + 5 + phase; x < 2 * mid - hub - 5; x += 12) {
             if (!mag) {
-                Ellipse(dc, x, y - 14, x + 4, y - 10);
-                Ellipse(dc, 2 * mid - 4 - x, y + 11, 2 * mid - x, y + 15);
+                Ellipse(dc, x, top - 1, x + 4, top + 3);
+                Ellipse(dc, 2 * mid - 4 - x, bottom - 2, 2 * mid - x, bottom + 2);
             } else {
-                MoveToEx(dc, x, y - 15, NULL);
-                LineTo(dc, x - 4, y - 10);
-                MoveToEx(dc, 2 * mid - 4 - x, y + 10, NULL);
-                LineTo(dc, 2 * mid - x, y + 15);
+                MoveToEx(dc, x, top - 2, NULL);
+                LineTo(dc, x - 4, top + 3);
+                MoveToEx(dc, 2 * mid - 4 - x, bottom - 2, NULL);
+                LineTo(dc, 2 * mid - x, bottom + 3);
             }
         }
         for (k = 0; k < 2; k++) {
-            x = k ? 2 * mid - 97 : 94;
+            x = k ? 2 * mid - 97 : 104;
             MoveToEx(dc, x - 6, y - 4, NULL);
             LineTo(dc, x + 5, y);
             LineTo(dc, x - 6, y + 4);
@@ -339,8 +345,14 @@ static void transport(HDC dc, int mag)
         }
     }
     for (k = 0; k < 2; k++) {
-        roller(dc, k ? 2 * mid - 46 : 45, y, phase);
+        roller(dc, k ? 2 * mid - hub : hub, y, phase, radius - 3);
         x = k ? 2 * mid - 135 : 135;
+        if (radius >= 24) {
+            /* Bracket the guide against both runs of the larger loop. */
+            RoundRect(dc, x - 10, y - radius + 4, x + 11, y + radius - 3, 6, 6);
+            MoveToEx(dc, x - 5, y - radius + 8, NULL);
+            LineTo(dc, x + 6, y - radius + 8);
+        }
         MoveToEx(dc, x - 7, y + 6, NULL);
         LineTo(dc, x - 4, y + 1);
         LineTo(dc, x + 4, y + 1);
@@ -353,12 +365,23 @@ static void transport(HDC dc, int mag)
         MoveToEx(dc, x - 4, y + 14, NULL);
         LineTo(dc, x + 5, y + 14);
     }
+    /* The head follows the upper run as the two rollers grow. */
+    y -= radius - 14;
     SelectObject(dc, GetStockObject(active ? BLACK_BRUSH : WHITE_BRUSH));
     RoundRect(dc, mid - 18, y - 18, mid + 18, y - 3, 6, 6);
     SelectObject(dc, GetStockObject(WHITE_BRUSH));
     for (k = 0; k < (mag ? 2 : 5); k++) {
         x = mag ? mid - 8 + 12 * k : mid - 13 + 6 * k;
         RoundRect(dc, x, y - 15, x + (mag ? 5 : 3), y - 6, 2, 2);
+    }
+    y = band_center[mag];
+    if (!mounted) {
+        HGDIOBJ font = SelectObject(dc, GetStockObject(DEFAULT_GUI_FONT));
+        SetRect(&r, mid - 46, y, mid + 46, y + 18);
+        SetTextColor(dc, RGB(0, 0, 0));
+        SetBkColor(dc, RGB(255, 255, 255));
+        DrawText(dc, "EMPTY", -1, &r, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
+        SelectObject(dc, font);
     }
     if (active) {
         const char *mark = m->seeking ? ">>" : m->device == URAL1_RECORD ? "REC" : "READ";
@@ -403,8 +426,9 @@ static LRESULT CALLBACK drive_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     }
     if (msg == WM_SIZE && buttons[9] && wp != SIZE_MINIMIZED) {
-        int i, width = LOWORD(lp), height = HIWORD(lp), step = (width - 36) / 4;
+        int i, width = LOWORD(lp), height = HIWORD(lp), step;
         int pad = max(0, (height - 368) / 2);
+        band_half = min(36, 20 + pad / 2);
         for (i = 0; i < 2; i++) {
             int top = 7 + (134 + pad) * i;
             band_center[i] = top + 69 + pad / 2;
@@ -414,6 +438,7 @@ static LRESULT CALLBACK drive_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         for (i = 0; i < 10; i++) {
             int col = i < 3 ? i : i < 7 ? i - 3 : i - 7;
             int y = i < 3 ? 100 + pad : (i < 7 ? 234 : 268) + 2 * pad;
+            step = (width - 38) / (i >= 3 && i < 7 ? 4 : 3);
             MoveWindow(buttons[i], 22 + col * step, y, step - 6, 28, TRUE);
         }
         MoveWindow(info[2], 22, 314 + 2 * pad, width - 44, height - 316 - 2 * pad, TRUE);
@@ -541,12 +566,13 @@ void drives_view(int open)
         return;
     {
         static int was_active, animated;
+        int active = m->device == URAL1_PUNCH ? 1 : m->device ? 2 : 0;
         for (i = 0; i < 2; i++) {
-            if (open || animated != animations || was_active || m->device) {
+            if (open || animated != animations || was_active == i + 1 || active == i + 1) {
                 repaint_band(i);
             }
         }
-        was_active = !!m->device;
+        was_active = active;
         animated = animations;
     }
     drive_label(0);

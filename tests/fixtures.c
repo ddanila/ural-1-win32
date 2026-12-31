@@ -73,6 +73,42 @@ static void fixtures(HWND window)
     if (bounds)
         fclose(bounds);
     bounds = NULL;
+    {
+        static const int items[] = {DIGIT,
+                                    SIGN_MINUS,
+                                    POWER,
+                                    DRUM_LOCK,
+                                    MAG_STOP,
+                                    INITIAL,
+                                    RUN,
+                                    REPEAT_KEY,
+                                    ADDRESS,
+                                    BLOCK_PHI,
+                                    PRINT_SUM,
+                                    TRANSFER,
+                                    INSPECT,
+                                    DIAL1,
+                                    WATCH,
+                                    CONTROLS + SUM,
+                                    CONTROLS + OP,
+                                    CONTROLS + PC,
+                                    CONTROLS + COMMAND,
+                                    CONTROLS + PHI,
+                                    CONTROLS + MODES};
+        RECT strip = {0, 0, 580, 200};
+        for (i = 0; i < (int)LENGTH(items); i++) {
+            char name[64];
+            FILE *file;
+            instrument_detail(surface, strip, &run.panel, items[i], 0);
+            GdiFlush();
+            sprintf(name, "build/group-%02d.bgrx", i);
+            file = fopen(name, "wb");
+            if (!file || fwrite(pixels, FW * 4, 200, file) != 200)
+                errors++;
+            if (file)
+                fclose(file);
+        }
+    }
     for (i = 25; i <= 400; i += 25) {
         draw_console(surface, WIDTH * i / 100, -100, -50, &run.panel);
         check_centers(hits, CONTROLS);

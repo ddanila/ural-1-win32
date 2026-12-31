@@ -38,7 +38,11 @@ The application remembers the selected workspace on normal exit.
 on in Operator and Research. Press **0** for fit mode. The strip appears
 when at least 140 vertical pixels remain. With the pointer off the desk,
 it normally shows the accumulator and command lamps. Point at a lamp or
-control to enlarge it. The strip also follows keyboard focus, entry columns
+control to see it with nearby instruments. The strip frames related
+controls together, including the two start and reset buttons, the selector
+pair and the clock with its knobs. During [signed entry](docs/signed.png),
+check the sign in the heading, the selected digits on the keys and the
+outline around the active column. The strip also follows keyboard focus
 and lesson cues.
 
 Right-click a lamp or control and choose [Pin detail](docs/pinned.png)
@@ -189,7 +193,8 @@ command register can differ from the raw word after modification or indexing.
    **Breakpoints** lets you disable, remove or clear stops.
 
 **Drum** marks the PC with `>`, execution stops with `B`, write stops
-with `W` and changed cells with `*`. Click **Clear \*** to clear change
+with `W` and changed cells with `*`. Underlines keep these markers
+visible on a selected row. Click **Clear \*** to clear change
 marks. Selecting a row turns off automatic following. **Follow PC**
 returns to the current instruction. Enter a single address for **Execute**
 or **Run to**. F9 toggles an execution breakpoint on the selected row.
@@ -203,8 +208,11 @@ the list. Highlighted digits changed during that instruction. Short
 lines below each changed digit mark individual bits, most significant
 first. In the [compact view](docs/workspace-trace.png), the row pairs
 the instruction with its event. Read the start and duration in milliseconds
-below the grouped registers. The
-detail area also reports writes, device events and stops. Each register
+below the grouped registers. F and Flags use the same change markers.
+Switch tabs or resize the window to continue inspecting the selected
+instruction. If the ring overwrites it, selection moves to the oldest
+remaining instruction. Choose **Follow** to return to the newest entry.
+The detail area also reports writes, device events and stops. Each register
 group gives S, R, F and hexadecimal flag bits. **Export** saves the retained
 rows. **Record to file** starts a new continuous text log from the next
 completed instruction. Choose **Stop recording** to close it. The status
@@ -289,7 +297,10 @@ Press Shift+F5 after each selection.
 
 [View → Tape drives](docs/drives.png) shows each tape, its protection
 state and transfer progress. Drag a corner to [resize the window](docs/resized.png).
-The floating layout remembers its size. The two loop drawings are schematic.
+The rollers and tape paths grow as you increase the window height.
+The floating layout remembers its size. An empty drive shows bare rollers.
+A blank mounted magnetic tape shows a loop with zero recorded zones.
+The two loop drawings are schematic.
 Watch the rollers and direction arrow during a transfer. The head shows
 `READ` for input, `REC` for recording or `>>` while seeking. Two bars
 mean paused. The bar shows
@@ -327,7 +338,7 @@ so new lines cannot move the selection when a page fills. The footer
 counts new lines while paused.
 Choose Follow output or View → Last page to return to live printing. Copy takes the selection or current page.
 **Save all as text** exports every page. Tear off clears the roll after
-confirmation. Closing the printer hides it. Exiting the application
+confirmation. The default **No** keeps every page. Closing the printer hides it. Exiting the application
 discards the paper. Save any wanted output first.
 
 The desk’s I and II switches enable command listings and result tracing.

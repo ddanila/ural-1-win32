@@ -22,7 +22,8 @@ keeps the debugger visible when a job prints. Select Trace for the
 
 Press **Ctrl+2** for Operator. Move the pointer off the desk for the
 [register overview](detail.png). Compare the [current entry column](draft.png)
-with a [pinned start button](pinned.png). The [View menu](menu.png)
+with the [signed number bank](signed.png) and the [pinned start and reset
+buttons](pinned.png). The [View menu](menu.png)
 shows help on the bottom line as you move through its commands.
 
 The [resized tape window](resized.png) keeps both loops and their controls
@@ -93,7 +94,9 @@ the whole counter. The [optional toolbar](toolbar.png) sits below the desk.
 ## Windows 95
 
 See [Operator](win95-operator.png) and [Research](win95-research.png)
-on an English Windows 95 desktop with 256 colors.
+on an English Windows 95 desktop with 256 colors. Compare the
+[negative number draft](win95-signed.png) with the
+[compact trace at 640 × 480](win95-compact.png).
 Compare [seeking](win95-seek.png), [recording](win95-record.png) and
 [playback](win95-read.png) on zone 0011. F8 advances one tact at a time.
 

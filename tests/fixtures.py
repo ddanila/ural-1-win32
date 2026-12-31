@@ -61,6 +61,18 @@ for line in Path("build/captions.txt").read_text(encoding="utf-8").splitlines():
 assert len(groups) == 20 and min(map(len, groups.values())) > 300
 print("Caption bounds and spacing passed at 20 widths")
 
+# Each instrument family must render its own drawing, with a clear margin.
+families = set()
+for i in range(21):
+    raw = Path(f"build/group-{i:02d}.bgrx").read_bytes()
+    strip = Image.frombytes("RGB", (1004, 200), raw, "raw", "BGRX").crop((0, 0, 580, 200))
+    assert count(strip, (252, 249, 235)) > 5000
+    assert sum(n for n, rgb in strip.getcolors() if max(rgb) < 150) > 400
+    assert len(strip.crop((0, 0, 580, 1)).getcolors()) == 1
+    families.add(strip.tobytes())
+assert len(families) == 21
+print("21 instrument groups and margins passed")
+
 for row in json.loads(Path("software/index.json").read_bytes()):
     if row["live"]:
         name = row["id"]

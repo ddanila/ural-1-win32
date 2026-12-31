@@ -176,8 +176,14 @@ static void filter(void)
 static void resize_browser(int w, int h)
 {
     int split = w * 43 / 100;
-    put(search_label, 12, 16, 50, 20);
-    put(query, 64, 12, split - 66, 24);
+    HDC dc = GetDC(browser);
+    RECT size = {0, 0, 0, 0};
+    HGDIOBJ font = SelectObject(dc, GetStockObject(DEFAULT_GUI_FONT));
+    DrawText(dc, "Search", -1, &size, DT_SINGLELINE | DT_CALCRECT);
+    SelectObject(dc, font);
+    ReleaseDC(browser, dc);
+    put(search_label, 12, 16, size.right + 6, 20);
+    put(query, 20 + size.right, 12, split - 22 - size.right, 24);
     put(category, split + 6, 12, w - split - 157, 180);
     put(live, w - 141, 12, 137, 24);
     put(index_box, 12, 46, split - 14, h - 96);
@@ -734,6 +740,8 @@ static LRESULT CALLBACK view_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         ((MINMAXINFO *)lp)->ptMinTrackSize.y = 300;
         return 0;
     case WM_SIZE:
+        if (wp == SIZE_MINIMIZED)
+            return 0;
         if (w == browser && play)
             resize_browser(LOWORD(lp), HIWORD(lp));
         else if (w == reader && save_button)

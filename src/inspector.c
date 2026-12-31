@@ -30,6 +30,10 @@ static int narrow;
 static int tab = DRUM, expanded, follow = 1, tail = 1;
 static DWORD refreshed;
 static unsigned previous_total;
+static int trace_index;
+static Debug *trace_owner;
+static char painted[128][128];
+static unsigned painted_index[128];
 static struct ural1 *const machine = &run.cpu;
 
 static HWND make(const char *type, const char *label, int id, DWORD style)
@@ -85,15 +89,17 @@ static void arrange(void)
                         fixed_width +
                     5,
                 0);
-    bottom = compact ? 145 : 96;
-    y = expanded && tab != TRACE ? (compact ? 190 : 151) : (compact ? 104 : 80);
+    bottom = compact ? (tab == TRACE ? 112 : 145) : 96;
+    y = expanded && tab != TRACE ? (compact ? 190 : 151)
+                                 : max(compact ? 98 : 80, (compact ? 5 : 4) * line_height + 8);
     place(regbox, 12, 7, w - 24, y - 9);
     for (i = DRUM; i <= DETAIL; i++)
         place(W(i), 8 + (i - DRUM) * min(108, (w - 16) / 4), y, min(108, (w - 16) / 4) - 4, 25);
-    place(header, 11, y + 30, w - 22, 18);
+    place(header, 11, y + 30, w - 22, line_height);
     {
         int compare = line_height * (compact ? 5 : 4) + 8;
-        place(W(GRID), 8, y + 50, w - 16, h - y - bottom - 55 - (tab == TRACE ? compare : 0));
+        place(W(GRID), 8, y + 32 + line_height, w - 16,
+              h - y - bottom - 37 - line_height - (tab == TRACE ? compare : 0));
         place(trace_info, 12, h - bottom - compare - 1, w - 24, compare);
     }
     ShowWindow(trace_info, tab == TRACE ? SW_SHOW : SW_HIDE);
@@ -101,7 +107,7 @@ static void arrange(void)
     for (i = ADDR; i < END_ID; i++)
         ShowWindow(W(i), SW_HIDE);
     x = 8;
-    y = h - (compact ? 106 : 73);
+    y = h - (compact && tab != TRACE ? 106 : 73);
     for (i = ADDR; i < END_ID; i++) {
         int width = 78;
         if (i == SOURCE)
@@ -142,9 +148,11 @@ static void arrange(void)
         if (i == CLEAR_MARKS)
             width = 62;
         if (i == RECORD_LOG)
-            width = 118;
+            width = compact ? 104 : 118;
         if (i == STOP_TARGET)
             width = 88;
+        if (tab == TRACE && compact && i == CLEAR_LOG)
+            width = 68;
         if (i == GO && tab == RULES)
             continue;
         if (x + width > w - 8) {
@@ -186,16 +194,8 @@ static void row_text(unsigned n, char *s)
             sprintf(s + strlen(s), "-%04o", b->last);
     }
 }
-static void draw_item(DRAWITEMSTRUCT *d)
+static void display_row(unsigned n, char *line)
 {
-    char line[384];
-    unsigned n = d->itemID;
-    int selected = d->itemState & ODS_SELECTED;
-    COLORREF fg = GetSysColor(selected ? COLOR_HIGHLIGHTTEXT : COLOR_WINDOWTEXT);
-    HGDIOBJ old;
-    FillRect(d->hDC, &d->rcItem, GetSysColorBrush(selected ? COLOR_HIGHLIGHT : COLOR_WINDOW));
-    if (n >= rows())
-        return;
     if (tab == TRACE) {
         Entry *e = history(n);
         char cmd[40];
@@ -223,6 +223,20 @@ static void draw_item(DRAWITEMSTRUCT *d)
                 dbg->dirty[n] ? '*' : ' ', n, machine->drum[n], cmd, pair);
     } else
         row_text(n, line);
+}
+static void draw_item(DRAWITEMSTRUCT *d)
+{
+    char line[384];
+    unsigned n = d->itemID;
+    int selected = d->itemState & ODS_SELECTED;
+    COLORREF fg = GetSysColor(selected ? COLOR_HIGHLIGHTTEXT : COLOR_WINDOWTEXT);
+    HGDIOBJ old;
+    FillRect(d->hDC, &d->rcItem, GetSysColorBrush(selected ? COLOR_HIGHLIGHT : COLOR_WINDOW));
+    if (n >= rows())
+        return;
+    display_row(n, line);
+    strcpy(painted[n % 128], line);
+    painted_index[n % 128] = n;
     if (!selected && tab == DRUM && GetSysColor(COLOR_WINDOW) == RGB(255, 255, 255)) {
         if (n == machine->pc)
             fg = RGB(0, 0, 180);
@@ -235,6 +249,23 @@ static void draw_item(DRAWITEMSTRUCT *d)
     SetBkMode(d->hDC, TRANSPARENT);
     SetTextColor(d->hDC, fg);
     TextOut(d->hDC, d->rcItem.left + 3, d->rcItem.top + 1, line, strlen(line));
+    if (tab == DRUM && (line[1] == 'B' || line[2] == 'W' || line[3] == '*')) {
+        int i;
+        TEXTMETRIC metrics;
+        GetTextMetrics(d->hDC, &metrics);
+        for (i = 1; i <= 3; i++) {
+            RECT tick = d->rcItem;
+            if (line[i] == ' ')
+                continue;
+            tick.top = tick.bottom - 2;
+            tick.left += 3 + i * metrics.tmAveCharWidth;
+            tick.right = tick.left + metrics.tmAveCharWidth - 1;
+            FillRect(d->hDC, &tick,
+                     GetSysColorBrush(selected ? COLOR_HIGHLIGHTTEXT : COLOR_WINDOWTEXT));
+        }
+    }
+    if (d->itemState & ODS_FOCUS)
+        DrawFocusRect(d->hDC, &d->rcItem);
     SelectObject(d->hDC, old);
 }
 static void set_label(HWND c, const char *s)
@@ -249,6 +280,28 @@ static void center_drum(int at)
     RECT r;
     GetClientRect(W(GRID), &r);
     SendMessage(W(GRID), LB_SETTOPINDEX, max(0, at - r.bottom / 36), 0);
+}
+/* Compare only visible presentation rows. The list box handles scrolling,
+   focus and selection itself, including after a trace ring wrap. */
+static void refresh_rows(unsigned count)
+{
+    HWND grid = W(GRID);
+    RECT client, row;
+    int first = SendMessage(grid, LB_GETTOPINDEX, 0, 0);
+    unsigned n;
+    char line[128];
+    if (first < 0 || !IsWindowVisible(grid) || IsIconic(win))
+        return;
+    GetClientRect(grid, &client);
+    for (n = first; n < count; n++) {
+        unsigned slot = n % 128;
+        if (SendMessage(grid, LB_GETITEMRECT, n, (LPARAM)&row) == LB_ERR ||
+            row.top >= client.bottom)
+            break;
+        display_row(n, line);
+        if (painted_index[slot] != n || strcmp(line, painted[slot]))
+            InvalidateRect(grid, &row, FALSE);
+    }
 }
 static void update_grid(void)
 {
@@ -272,25 +325,34 @@ static void update_grid(void)
         else if (tab == TRACE && tail)
             at = n - 1;
         if (tab == TRACE) {
+            if (trace_owner != dbg || dbg->total < previous_total) {
+                trace_owner = dbg;
+                trace_index = 0;
+                previous_total = 0;
+            }
+            if (at < 0)
+                at = min(trace_index, (int)n - 1);
             if (!tail && dbg->total > HISTORY && dbg->total > previous_total)
                 at -= min((unsigned)HISTORY, dbg->total - max(previous_total, (unsigned)HISTORY));
             previous_total = dbg->total;
         }
         if (at < 0)
             at = 0;
+        if (tab == TRACE)
+            trace_index = at;
         if (at != selection_index()) {
             SendMessage(W(GRID), LB_SETCURSEL, at, 0);
             if (tab == DRUM)
                 center_drum(at);
         }
     }
-    InvalidateRect(W(GRID), NULL, FALSE);
+    refresh_rows(n);
 }
 static Entry compared;
 static int has_comparison;
 /* Highlight complete changed digits. One tick per changed bit, high bit first. */
-static void field(HDC dc, int col, int digits, int bits, uint64_t before, uint64_t after, int width,
-                  int step)
+static void field(HDC dc, int y, int col, int digits, int bits, uint64_t before, uint64_t after,
+                  int width, int step)
 {
     uint64_t delta = before ^ after;
     int i, k;
@@ -300,18 +362,18 @@ static void field(HDC dc, int col, int digits, int bits, uint64_t before, uint64
         RECT r;
         if (!(delta & ((1 << bits) - 1)))
             continue;
-        SetRect(&r, x, step, x + width, step * 2 - 3);
+        SetRect(&r, x, y, x + width, y + step - 3);
         FillRect(dc, &r, GetSysColorBrush(COLOR_HIGHLIGHT));
         SetTextColor(dc, GetSysColor(COLOR_HIGHLIGHTTEXT));
         {
             char ch = "0123456789ABCDEF"[(after >> (bits * (digits - i - 1))) & ((1 << bits) - 1)];
-            TextOut(dc, x, step, &ch, 1);
+            TextOut(dc, x, y, &ch, 1);
         }
         for (k = 0; k < bits; k++)
             if (delta & (1 << (bits - 1 - k))) {
                 int left = x + k * width / bits;
-                SetRect(&r, left, 2 * step - 2, max(left + 1, x + (k + 1) * width / bits - 1),
-                        2 * step + 1);
+                SetRect(&r, left, y + step - 2, max(left + 1, x + (k + 1) * width / bits - 1),
+                        y + step + 1);
                 FillRect(dc, &r, GetSysColorBrush(COLOR_BTNTEXT));
             }
     }
@@ -372,11 +434,14 @@ static void draw_comparison(DRAWITEMSTRUCT *item)
     if (e->stage)
         strcpy(p, e->stage == 1 ? "Translation" : "Execution");
     TextOut(dc, 0, (narrow ? 4 : 3) * step + 4, text, strlen(text));
-    field(dc, 9, 13, 3, e->before.s, e->after.s, width, step);
-    field(dc, 29, 12, 3, e->before.r, e->after.r, width, step);
-    if (!narrow) {
-        field(dc, 48, 4, 3, e->before.f, e->after.f, width, step);
-        field(dc, 60, 2, 4, e->before.flags, e->after.flags, width, step);
+    field(dc, step, 9, 13, 3, e->before.s, e->after.s, width, step);
+    field(dc, step, 29, 12, 3, e->before.r, e->after.r, width, step);
+    if (narrow) {
+        field(dc, 2 * step + 4, 9, 4, 3, e->before.f, e->after.f, width, step);
+        field(dc, 2 * step + 4, 28, 2, 4, e->before.flags, e->after.flags, width, step);
+    } else {
+        field(dc, step, 48, 4, 3, e->before.f, e->after.f, width, step);
+        field(dc, step, 60, 2, 4, e->before.flags, e->after.flags, width, step);
     }
     SelectObject(dc, font);
 }
@@ -410,7 +475,7 @@ static void update_view(void)
             reason());
     if (narrow)
         p = s + sprintf(s,
-                        "PC %04o   %06o   %s   Drum %06o\r\nS %s  R %s  F %04o\r\nPhi %u Omega "
+                        "PC %04o  %06o  %-12s  Drum %06o\r\nS  %s  R %s  F %04o\r\nPhi %u Omega "
                         "%u Latch %u Index %u Decoder %02o\r\nPhase %u Idle %u   %lu ms   %s",
                         m->pc, m->command, cmd, m->drum[m->pc], a, b, m->f, m->phi, m->omega,
                         m->phi_latch, m->indexing, m->decoder, m->phase, m->idle,
@@ -441,14 +506,13 @@ static void update_view(void)
         sprintf(s + strlen(s), "\r\n%s  %s", operations[op], descriptions[op]);
     }
     set_label(regbox, s);
-    set_label(header, tab == DRUM ? "Flags Address   Octal     Instruction     Full word"
-                      : tab == TRACE
-                          ? "    No. PC   Word   Instruction  Tacts  Start ms     +ms Event"
-                          : " Enabled   Type       Address (octal)");
-    if (narrow && tab == DRUM)
-        set_label(header, "Mark Addr Octal  Instruction  Full word");
-    if (narrow && tab == TRACE)
-        set_label(header, "PC   Word   Instruction  Event");
+    set_label(header,
+              tab == DRUM ? (narrow ? "Mark Addr Octal  Instruction  Full word"
+                                    : "Flags Address   Octal     Instruction     Full word")
+              : tab == TRACE
+                  ? (narrow ? "PC   Word   Instruction  Event"
+                            : "    No. PC   Word   Instruction  Tacts  Start ms     +ms Event")
+                  : " Enabled   Type       Address (octal)");
     if (tab == DRUM)
         strcpy(s, "> PC   B Execute   W Write   * Changed    Octal address or range");
     else if (tab == TRACE)
@@ -470,9 +534,11 @@ static void update_view(void)
     set_label(W(RECORD_LOG), dbg->record ? "Stop recording" : "Record to file");
     set_label(W(FOLLOW),
               tab == DRUM ? (follow ? "Following" : "Follow PC") : (tail ? "Following" : "Follow"));
-    EnableWindow(W(SOURCE), example.active && example.id < WORKS);
+    if (!!IsWindowEnabled(W(SOURCE)) != (example.active && example.id < WORKS))
+        EnableWindow(W(SOURCE), example.active && example.id < WORKS);
     for (i = 0; i < 4; i++)
-        EnableWindow(keys[i], available(GetDlgCtrlID(keys[i])));
+        if (!!IsWindowEnabled(keys[i]) != !!available(GetDlgCtrlID(keys[i])))
+            EnableWindow(keys[i], available(GetDlgCtrlID(keys[i])));
     update_grid();
     if (tab == TRACE)
         trace_selection();
@@ -481,6 +547,7 @@ static void select_tab(int id)
 {
     int i;
     tab = id;
+    memset(painted, 0, sizeof painted);
     EnableWindow(W(DETAIL), tab != TRACE);
     SendMessage(W(GRID), LB_RESETCONTENT, 0, 0);
     SendMessage(W(GRID), LB_SETHORIZONTALEXTENT, 0, 0);
@@ -687,9 +754,12 @@ static LRESULT CALLBACK inspect_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         ShowWindow(w, SW_HIDE);
         return 0;
     case WM_SIZE:
-        if (keys[3]) {
+        if (keys[3] && wp != SIZE_MINIMIZED) {
             arrange();
             update_view();
+            if (tab == TRACE && selection_index() >= 0)
+                SendMessage(W(GRID), LB_SETCURSEL, selection_index(), 0);
+            InvalidateRect(W(GRID), NULL, FALSE);
         }
         return 0;
     case WM_COMMAND:
@@ -741,15 +811,15 @@ void debugger(int open)
         button(GO, "&Go");
         button(FOLLOW, "Follow PC");
         button(TOGGLE, "&Execute");
-        button(UNTIL, "Run to");
+        button(UNTIL, "Run t&o");
         button(WATCH_RANGE, "&Write");
         button(SWITCH_RULE, "Toggle");
-        button(REMOVE_RULE, "Remove");
-        button(CLEAR_RULES, "Clear all");
-        button(COPY_ROW, "Copy");
-        button(SAVE_GRID, "Export");
+        button(REMOVE_RULE, "&Remove");
+        button(CLEAR_RULES, "&Clear all");
+        button(COPY_ROW, "&Copy");
+        button(SAVE_GRID, "E&xport");
         button(RECORD_LOG, "Record to file");
-        button(CLEAR_LOG, "Clear log");
+        button(CLEAR_LOG, "Clear lo&g");
         button(SOURCE, "&Listing");
         button(CLEAR_MARKS, "Clear *");
         button(STOP_TARGET, "Cancel run");

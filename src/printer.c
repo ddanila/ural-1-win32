@@ -529,8 +529,9 @@ static LRESULT CALLBACK paper_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
             SetFocus(edit);
             return 0;
         case TEAR:
-            if (roll->count && MessageBox(w, "Clear all paper, including earlier pages?",
-                                          "Tear off", MB_YESNO | MB_ICONQUESTION) != IDYES)
+            if (roll->count &&
+                MessageBox(w, "Clear every page? Save all as text first to keep a copy.",
+                           "Tear off", MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) != IDYES)
                 return 0;
             clear_roll();
             break;

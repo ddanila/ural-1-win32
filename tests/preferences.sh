@@ -65,6 +65,16 @@ grep -q '^DetailMask=6' "$ini"
 grep -q '^Workspace=0' "$ini"
 grep '^Console=' "$ini" | cmp "$dir/floating" -
 echo 'Operator and Research arrangements, startup and floating layout restore passed'
+# Locate the pinned button, then open its menu from the keyboard and unpin it.
+start
+xdotool key ctrl+2
+sleep .6
+xdotool mousemove 300 550 click 3 key l mousemove 0 0
+sleep .3
+xdotool key --delay 100 shift+76 u ctrl+1
+finish
+grep -q '^PinnedInstrument=-1' "$ini"
+echo 'Keyboard context menu, locate and unpin passed'
 # Reopen every floating window repeatedly, checking keyboard focus after help.
 start
 for cycle in 1 2 3; do

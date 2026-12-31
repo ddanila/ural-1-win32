@@ -142,8 +142,13 @@ static int strip(void)
     return (toolbar ? toolbar_height : 0) + ((status || draft.width) ? status_height : 0) +
            (example.active ? GUIDE_HEIGHT : 0);
 }
+static int detail_valid;
+#ifndef DETAIL_RENDERED
+#define DETAIL_RENDERED() ((void)0)
+#endif
 static void release(void)
 {
+    detail_valid = 0;
     if (cache) {
         SelectObject(cache, original);
         DeleteObject(image);
@@ -185,13 +190,14 @@ static void layout(HWND w)
     library_layout(r.right, r.bottom - GUIDE_HEIGHT, GUIDE_HEIGHT);
     r.bottom = max(1, r.bottom - strip());
     arrange_tools(w, r.right, r.bottom);
+    i = detail_height;
     detail_height = r.bottom - 12 - (r.right - 12) * HEIGHT / WIDTH;
     if (zoom || !(detail_mask & (1 << workspace)) || detail_height < 140)
         detail_height = 0;
     detail_height = min(244, detail_height);
     r.bottom -= detail_height;
     SetRect(&detail_box, 0, r.bottom, r.right, r.bottom + detail_height);
-    if (r.right != page[0] || r.bottom != page[1])
+    if (i != detail_height || r.right != page[0] || r.bottom != page[1])
         release();
     page[0] = r.right;
     page[1] = r.bottom;
@@ -307,6 +313,13 @@ static void readings(HDC dc, RECT r, const char *num, unsigned ms)
     if (total > r.right - r.left && width[0] < 90) {
         total -= width[1];
         width[1] = 0;
+    }
+    /* Give the stop reason extra room, then share spare space. */
+    if (width[3] && r.right - r.left > total + 60) {
+        int pad = (r.right - r.left - total - 60) / 6;
+        for (i = 1; i < 6; i++)
+            width[i] += pad;
+        total += 5 * pad;
     }
     width[0] += r.right - r.left - total;
     if (width[0] < 70) {
@@ -446,6 +459,10 @@ static const char *describe_menu(unsigned id)
         return "Open this recently used file.";
     return NULL;
 }
+static const char *entry_sign(void)
+{
+    return draft.sign == SIGN_MINUS ? "-" : draft.sign == SIGN_PLUS ? "+" : "";
+}
 static void status_bar(HDC dc, RECT r)
 {
     char line[280], info[360], num[15], dev[90] = "";
@@ -499,10 +516,7 @@ static void status_bar(HDC dc, RECT r)
 
     if (draft.width) {
         sprintf(line, "%s   %s%s    Column %d of %d", bank_start() ? "Number" : "Command",
-                draft.sign == SIGN_MINUS  ? "-"
-                : draft.sign == SIGN_PLUS ? "+"
-                                          : "",
-                draft.digits, draft.column + 1, draft.width);
+                entry_sign(), draft.digits, draft.column + 1, draft.width);
         sprintf(info,
                 "0-7  Digit    %sArrows  Move    Backspace / Del  Clear    Enter  Transfer    Esc  "
                 "Cancel",
@@ -562,28 +576,53 @@ static void motion(ConsoleState *next, DWORD now)
 static void draw_detail(HDC target, const ConsoleState *state)
 {
     RECT box = detail_box, title;
-    HGDIOBJ old = SelectObject(target, GetStockObject(DEFAULT_GUI_FONT));
-    char value[256], text[300];
+    static ConsoleState previous;
+    static char last_title[320], last_command[16];
+    static int last_item, last_column;
+    ConsoleState key = *state;
+    HGDIOBJ old;
+    char value[256], text[320], cmd[16] = "";
     int column = draft.width && pinned < 0;
     detail_item = detail_target();
+    if (detail_item < 0) {
+        char acc[16];
+        lamp_value(SUM, acc);
+        lamp_value(COMMAND, cmd);
+        sprintf(value, "Accumulator    %c  %.3s  %.3s  %.3s  %.3s", acc[0], acc + 1, acc + 4,
+                acc + 7, acc + 10);
+        memset(&key, 0, sizeof key);
+        memcpy(key.lamp, state->lamp, 37);
+        memcpy(key.lamp + COMMAND, state->lamp + COMMAND, 18);
+    } else if (column)
+        sprintf(value, "%s   %s%s     Column %d of %d", bank_start() ? "Number" : "Command",
+                entry_sign(), draft.digits, draft.column + 1, draft.width);
+    else if (detail_item < CONTROLS)
+        control_hint(detail_item, value);
+    else
+        lamp_hint(detail_item - CONTROLS, value);
+    sprintf(text, "%s%s", pinned >= 0 ? "[Pinned]    " : "", value);
+    if (detail_item >= 0 && detail_item < WATCH) {
+        key.hour = key.minute = key.second = key.watch = 0;
+        memset(key.lamp, 0, sizeof key.lamp);
+    }
+    if (detail_valid && target == cache && last_item == detail_item && last_column == column &&
+        !strcmp(last_title, text) && !strcmp(last_command, cmd) &&
+        !memcmp(&previous, &key, sizeof key))
+        return;
+    previous = key;
+    last_item = detail_item;
+    last_column = column;
+    strcpy(last_title, text);
+    strcpy(last_command, cmd);
+    detail_valid = target == cache;
+    DETAIL_RENDERED();
+    old = SelectObject(target, GetStockObject(DEFAULT_GUI_FONT));
     FillRect(target, &box, GetSysColorBrush(COLOR_BTNFACE));
     InflateRect(&box, -4, -4);
     DrawEdge(target, &box, EDGE_SUNKEN, BF_RECT | BF_ADJUST);
     title = box;
     title.bottom = box.top + max(22, GetSystemMetrics(SM_CYMENU) + 2);
     box.top = title.bottom;
-    if (detail_item < 0) {
-        char acc[16];
-        lamp_value(SUM, acc);
-        sprintf(value, "Accumulator   %s", acc);
-    } else if (column)
-        sprintf(value, "%s   %s     Column %d of %d", bank_start() ? "Number" : "Command",
-                draft.digits, draft.column + 1, draft.width);
-    else if (detail_item < CONTROLS)
-        control_hint(detail_item, value);
-    else
-        lamp_hint(detail_item - CONTROLS, value);
-    sprintf(text, "%s%s", pinned >= 0 ? "Pinned    " : "", value);
     FillRect(target, &title, GetSysColorBrush(COLOR_BTNFACE));
     SetTextColor(target, GetSysColor(COLOR_BTNTEXT));
     SetBkMode(target, TRANSPARENT);
@@ -591,10 +630,8 @@ static void draw_detail(HDC target, const ConsoleState *state)
              DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
     instrument_detail(target, box, state, detail_item, column);
     if (detail_item < 0) {
-        char cmd[16];
-        lamp_value(COMMAND, cmd);
-        sprintf(value, "Command   %s", cmd);
-        title.top = (box.top + box.bottom) / 2 - 12;
+        sprintf(value, "Command    %.3s  %.3s", cmd, cmd + 3);
+        title.top = (box.top + box.bottom) / 2 - 10;
         title.bottom = title.top + 20;
         FillRect(target, &title, GetSysColorBrush(COLOR_BTNFACE));
         DrawText(target, value, -1, &title, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
@@ -618,10 +655,10 @@ static void paint(HWND w)
     r.bottom = max(1, r.bottom - strip() - detail_height);
     if (pressed >= 0 && pressed == hover && !next.disabled[pressed])
         next.pressed = pressed;
-    if (!cache && r.right > 0 && r.right <= 4096 && r.bottom <= 4096) {
+    if (!cache && r.right > 0 && r.right <= 4096 && r.bottom + detail_height <= 4096) {
         cache = CreateCompatibleDC(dc);
         if (cache) {
-            image = CreateCompatibleBitmap(dc, r.right, r.bottom);
+            image = CreateCompatibleBitmap(dc, r.right, r.bottom + detail_height);
             if (image)
                 original = SelectObject(cache, image);
             if (!image || !original) {
@@ -676,22 +713,9 @@ static void paint(HWND w)
     if (magnify)
         loupe(w, dc, x, y, &next);
     if (detail_height) {
-        HDC buffer = CreateCompatibleDC(dc);
-        HBITMAP bmp = buffer ? CreateCompatibleBitmap(dc, r.right, detail_height) : NULL;
-        HGDIOBJ old = bmp ? SelectObject(buffer, bmp) : NULL;
-        if (old) {
-            OffsetRect(&detail_box, 0, -r.bottom);
-            draw_detail(buffer, &next);
-            OffsetRect(&detail_box, 0, r.bottom);
-            BitBlt(dc, detail_box.left, r.bottom, detail_box.right - detail_box.left, detail_height,
-                   buffer, detail_box.left, 0, SRCCOPY);
-            SelectObject(buffer, old);
-        } else
-            draw_detail(dc, &next);
-        if (bmp)
-            DeleteObject(bmp);
-        if (buffer)
-            DeleteDC(buffer);
+        draw_detail(cache ? cache : dc, &next);
+        if (cache)
+            BitBlt(dc, 0, r.bottom, r.right, detail_height, cache, 0, r.bottom, SRCCOPY);
         r.bottom += detail_height;
     }
     if (toolbar) {
@@ -1152,6 +1176,8 @@ static BOOL CALLBACK welcome(HWND w, UINT msg, WPARAM wp, LPARAM lp)
     if (msg == WM_INITDIALOG) {
         SendMessage(w, WM_SETICON, ICON_SMALL,
                     (LPARAM)LoadIcon(GetModuleHandle(NULL), MAKEINTRESOURCE(1)));
+        ShowWindow(w, SW_SHOW);
+        UpdateWindow(w);
         return TRUE;
     }
     if (msg == WM_DRAWITEM && wp == 61) {
@@ -1768,8 +1794,9 @@ static LRESULT CALLBACK window_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         }
         ural1_pause(&run.cpu);
         if (run.cpu.device == URAL1_RECORD &&
-            MessageBox(w, "Discard the unfinished recording?", "Ural-1",
-                       MB_YESNO | MB_ICONQUESTION) != IDYES)
+            MessageBox(
+                w, "Discard the unfinished recording and exit? Choose No to return and finish it.",
+                "Exit Ural-1", MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) != IDYES)
             return 0;
         if (safe_to_close()) {
             pref_write("DetailMask", detail_mask);
@@ -1814,14 +1841,14 @@ static HMENU menu_bar(void)
 #define SEP AppendMenu(sub, MF_SEPARATOR, 0, NULL)
     MENU("&File");
     ITEM(OPEN_P, "&Open punched tape...\tCtrl+O");
-    ITEM(REWIND_P, "Rewind punched tape");
-    ITEM(EJECT_P, "Eject punched tape");
+    ITEM(REWIND_P, "Rewind &punched tape");
+    ITEM(EJECT_P, "&Eject punched tape");
     SEP;
     ITEM(OPEN_M, "Open &magnetic tape...");
     ITEM(NEW_M, "&New blank magnetic tape");
     ITEM(PROTECT_M, "&Write protection");
-    ITEM(REWIND_M, "Rewind magnetic tape");
-    ITEM(EJECT_M, "Eject magnetic tape");
+    ITEM(REWIND_M, "Rewin&d magnetic tape");
+    ITEM(EJECT_M, "E&ject magnetic tape");
     ITEM(SAVE_M, "&Save magnetic tape\tCtrl+S");
     ITEM(SAVE_AS_M, "Save &as...");
     SEP;
@@ -1848,14 +1875,14 @@ static HMENU menu_bar(void)
     ITEM(SLOW_MODE, "&Slow");
     ITEM(FAST_MODE, "&Fast");
     SEP;
-    ITEM(SPLIT, "Split arithmetic steps");
-    ITEM(PR_DEC, "Decimal printer");
-    ITEM(PUNCH_OUTPUT, "Perforation");
-    ITEM(GROUP_COUNT, "Count groups");
+    ITEM(SPLIT, "Split arit&hmetic steps");
+    ITEM(PR_DEC, "&Decimal printer");
+    ITEM(PUNCH_OUTPUT, "&Perforation");
+    ITEM(GROUP_COUNT, "Count &groups");
     SEP;
     ITEM(GUARD, "&Confirm destructive actions");
-    ITEM(POWER_OFF, "Power off");
-    ITEM(RESTORE_POWER, "Restore power");
+    ITEM(POWER_OFF, "Power &off");
+    ITEM(RESTORE_POWER, "Restore po&wer");
     MENU("&Programs");
     ITEM(LIBRARY, "Software &library...");
     {

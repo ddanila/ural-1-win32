@@ -298,8 +298,9 @@ int snapshot_load(FILE *f, int prompt)
                         "Replace the console and its paper? This closes any trace recording.",
                         "Open session", MB_YESNO | MB_DEFBUTTON2) != IDYES ||
              (run.cpu.device == URAL1_RECORD &&
-              MessageBox(desk_window, "Discard the unfinished recording?", "Open session",
-                         MB_YESNO | MB_DEFBUTTON2) != IDYES) ||
+              MessageBox(desk_window,
+                         "Discard the unfinished recording? Choose No to return and finish it.",
+                         "Open session", MB_YESNO | MB_DEFBUTTON2) != IDYES) ||
              !safe_to_close()))
             ok = -1;
         else {

@@ -28,8 +28,10 @@ interface conventions. The two-click erase delay is a mouse adaptation.
 
 Rendering and hit testing use the same coordinates. Keyboard columns
 run from left to right with the digit as the index within a column.
-Zoom and scroll change the viewport. A compatible bitmap caches only
-the viewport, with incremental lamp and clock updates. A client dimension
+Zoom and scroll change the viewport. One compatible bitmap caches the
+viewport and its optional detail strip. The main view updates lamps and
+clock incrementally. The strip reuses its image when the framed item,
+caption, draft column and relevant instrument state are unchanged. A client dimension
 above 4096 pixels or a failed allocation switches to direct drawing.
 The [drafting alphabet](../src/lettering.txt) supplies four raster sizes
 (3 × 5, 3 × 7, 4 × 7 and 5 × 7) and a stroke drawing for each glyph. At ten pixels high
@@ -211,7 +213,10 @@ in one pass on exit. Both Windows 95 displays restored a zoomed, scrolled
 view on relaunch and saved fit mode after Reset layout. Each view is
 created on demand. The debugger displays compact trace rows and uses
 the selected history entry for the comparison below them. Copy, export
-and recording retain the complete text format.
+and recording retain the complete text format. The owner-drawn list
+compares visible rows against their last painted text before invalidating
+individual rectangles. The list box handles selection and scrolling.
+A resize refreshes the grid and keeps the selected trace row in view.
 
 The presentation keys `Workspace` (0 Console, 1 Operator, 2 Research),
 `Hints` (default 1) and `Introduction` (default 0, set on first launch)
@@ -224,7 +229,9 @@ area. Below 1024 × 640 usable pixels, windows remain independent.
 respectively. The default is 6. `PinnedInstrument` stores a control or
 lamp index, with −1 for automatic tracking. The strip uses 140 to 244
 pixels of spare height in fit mode. Rendering a close-up preserves the
-main drawing’s hit rectangles and skips off-screen lettering.
+main drawing’s hit rectangles. Framing uses foldout coordinates for
+instrument groups and suppresses inscriptions that would cross the edge.
+The free-moving F2 lens still follows the exact pointer position.
 
 A printer search records the roll, line count, current page and selection.
 Each timer tick reads at most one page. Output can continue while the
@@ -239,7 +246,7 @@ following. No animation offsets enter text exports or saved sessions.
 ## Verification
 
 Run `make check` from the repository root. The Watcom executable is a
-535,552-byte i386 Windows GUI program with subsystem version 4.0.
+539,136-byte i386 Windows GUI program with subsystem version 4.0.
 The audit checks all six icon sets in the executable at 16 and 32 pixels and both 4 and 8 bits per pixel.
 The audit of 175 imports covers KERNEL32, USER32, GDI32 and COMDLG32. The
 object checks cover the CPU, session, storage, printer, sound, renderer and
@@ -254,13 +261,16 @@ window code. A physical 386 without an FPU remains untested.
 | Watcom debugger and sessions | Decode, breakpoints, all 16 jobs with pauses, overlay mappings, 4,101-row recording, wraparound, failed recording, damaged files, paper and mid-transfer and division restores passed |
 | Wine debugger at all five resolutions | Debug example, pause at 0020, step to 0021 with listing follow, trace, rules and verified completion passed |
 | Wine printer and entry | Valid and rejected octal pastes, selection across four pages, search in both directions during output, wraparound, missing text, unread count and invalid page handling |
-| Wine at 120 dpi | Operator and Research at 1280 × 960. A test build also exercised alternate system colors for controls, text and selections |
+| Wine at 120 dpi | Operator and Research at 1280 × 960. A test build also exercised alternate system colors for Help, About, Getting Started, the library and listing, the debugger and printer prompts |
 | Wine layout tests | Pinned control and per-workspace detail after restart, tape window resized to 717 × 520, tile bounds, compact record indicator, workspace restart, restored floating placement, settings round trip, off-screen window, invalid values, reset, unavailable INI, recent files, toolbar, confirmations, animation and F1 help in six views |
 | Watcom sound tests | Synthesized samples and bounded playback with 20,000 cues using a simulated output device |
 | Wine console input | Octal and signed entry, correction, cancel, running and transfer interlocks, wheel anchoring and preserved selection across lines 256–257 |
 | Windows 95 at both resolutions | Copied and pasted command 221345, ran Division, found 3200 on paper and opened [Go to page](win95-page.png) |
+| Windows 95 operator checks at both resolutions | Signed entry, F1, pause during punched input, Division at 0016, trace, printer search, page prompt, keeping the roll with Enter at Tear off, blank magnetic tape, Shift+F10 and exit |
 | Windows 95 workspace tests | Operator, Research, magnetic seek, recording and playback at zone 0011, Division at 0016 and restored Operator after relaunch at 1024 × 768. Floating fallback and Division with printer at 640 × 480 |
 | Windows 95 under QEMU at both display settings | Entered 221345 and stepped to 1345, used F2, paused punched input and finished Division at 0016. Sound Blaster 16 output captured at 1024 × 768. Silent fallback verified at 640 × 480 |
+| Wine redraw checks | Unchanged pinned detail and stopped debugger remain cached. Changing the pin or editing a visible drum word triggers a refresh. All instrument centers fit their groups and 21 representative frames have clear margins |
+| Wine operator checks | Keyboard unpin after locating a button, signed draft, retained trace selection through tab switch and resize, and Enter preserving paper in the tear-off prompt |
 | Wine instrumented renderer | 32 resize and repaint cycles including four minimize and restore pairs, zero failed GDI releases and zero tracked objects left |
 | Windows 95 4.00.950, English at 640 × 480, 16 colors | Division, [perforation](win95.png), search, locate, toolbar, trace, canceled power-off and exit |
 | Windows 95 at 1024 × 768 | [Division and printer](win95-print.png), [tape progress](win95-transfer.png), canceled reset during transfer, [trace at 0016](win95-trace.png), magnetic recording, save, reopen, playback at 0030, search, locate, toolbar and exit |

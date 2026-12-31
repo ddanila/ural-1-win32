@@ -43,6 +43,8 @@ static int exercising;
         else                                                                                       \
             exercise(w);                                                                           \
     } while (0)
+static unsigned detail_renders;
+#define DETAIL_RENDERED() detail_renders++
 #include "../src/main.c"
 #include "../src/library.c"
 #undef UpdateWindow
@@ -57,6 +59,11 @@ static void operator_tools(HWND w)
     HBITMAP bitmap = CreateCompatibleBitmap(screen, 280, 120);
     HGDIOBJ original = SelectObject(thumb, bitmap);
     ConsoleState next = run.panel;
+    for (i = 0; i < CONTROLS + LAMPS; i++) {
+        RECT group = detail_group(i);
+        if (!PtInRect(&group, centers[i]))
+            errors++;
+    }
     memcpy(before, hits, sizeof hits);
     memcpy(signals, lenses, sizeof lenses);
     for (i = 0; i < CONTROLS + LAMPS; i += 13)
@@ -197,6 +204,8 @@ static void manual_entry(HWND w)
     edit_bank(w, VK_ESCAPE, 0);
     command(w, TYPE_NUMBER);
     edit_bank(w, VK_SUBTRACT, 0);
+    if (strcmp(entry_sign(), "-"))
+        errors++;
     edit_bank(w, VK_LEFT, 0);
     edit_bank(w, VK_TAB, 0);
     edit_bank(w, VK_NUMPAD5, 0);
@@ -341,6 +350,18 @@ static void workspace_test(HWND w)
         UpdateWindow(w);
         if (detail_item != INITIAL || extent[0] != size)
             errors++;
+        {
+            unsigned renders = detail_renders;
+            InvalidateRect(w, NULL, FALSE);
+            UpdateWindow(w);
+            if (detail_renders != renders)
+                errors++;
+            pinned = WATCH;
+            InvalidateRect(w, NULL, FALSE);
+            UpdateWindow(w);
+            if (detail_renders != renders + 1)
+                errors++;
+        }
         command(w, ACTUAL);
         if (detail_height)
             errors++;
@@ -371,6 +392,14 @@ static void workspace_test(HWND w)
             errors++;
         ReleaseDC(drives, screen);
         run.cpu.device = device;
+        MoveWindow(drives, 10, 10, 612, 520, TRUE);
+        UpdateWindow(drives);
+        screen = GetDC(drives);
+        /* Both rims of the expanded band must extend beyond the old 40 px strip. */
+        if (GetPixel(screen, 22, 105 - 30) != RGB(0, 0, 0) ||
+            GetPixel(screen, 22, 105 + 30) != RGB(0, 0, 0))
+            errors++;
+        ReleaseDC(drives, screen);
     }
     command(w, WS_RESEARCH);
     debug = FindWindow("UralInspector", NULL);
@@ -379,6 +408,24 @@ static void workspace_test(HWND w)
     if (!IsWindowVisible(debug) || IsWindowVisible(printer) || IsWindowVisible(drives) ||
         desk.right != tools.left || desk.bottom != tools.bottom)
         errors++;
+    {
+        HWND grid = FindWindowEx(debug, NULL, "LISTBOX", NULL);
+        RECT pending;
+        if (!grid)
+            errors++;
+        else {
+            UpdateWindow(grid);
+            debugger(0);
+            if (GetUpdateRect(grid, &pending, FALSE))
+                errors++;
+            run.cpu.drum[run.cpu.pc] ^= 1;
+            debugger(0);
+            if (!GetUpdateRect(grid, &pending, FALSE))
+                errors++;
+            run.cpu.drum[run.cpu.pc] ^= 1;
+            InvalidateRect(grid, NULL, FALSE);
+        }
+    }
     ShowWindow(debug, SW_HIDE);
     command(w, WS_REARRANGE);
     if (!IsWindowVisible(debug))

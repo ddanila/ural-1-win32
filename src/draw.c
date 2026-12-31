@@ -10,7 +10,7 @@ RECT hits[CONTROLS], lenses[LAMPS];
 static HPEN quiet, normal_pen;
 static POINT lamps[LAMPS], centers[CONTROLS + LAMPS];
 static HBRUSH shades[3], rim;
-static int guide_detail;
+static int guide_detail, framed; /* Control or lamp index plus one, zero for full drawing. */
 static const RECT *detail_clip;
 static int px(int n);
 static void hit(int id, int x, int y, int rx, int ry)
@@ -152,6 +152,10 @@ static void label(int x, int y, int h, int pitch, const char *s)
     top = Y(y) + (ht - height) / 2;
     if (detail_clip && (top > detail_clip->bottom + 4 || top + height + 4 < detail_clip->top ||
                         left > detail_clip->right + 4 || left + n * step + 4 < detail_clip->left))
+        return;
+    if (framed && (left < detail_clip->left + 1 || top < detail_clip->top + 1 ||
+                   left + (n - 1) * step + width >= detail_clip->right ||
+                   top + height >= detail_clip->bottom))
         return;
     CHECK_LABEL(left, top, (n - 1) * step + width, height, s);
     for (i = 0; i < n; i++) {
@@ -304,6 +308,8 @@ static void bank(int x, int y, int id, int count)
         int a = x - 35 * bit - 13 * (bit / 3);
         if (id == REG && bit == 35)
             a = 200;
+        if (framed && (X(a - 15) < detail_clip->left || X(a + 15) >= detail_clip->right))
+            continue;
         lamp(a, y, id + bit);
         if ((id == SUM && bit == 36) || (id == REG && bit == 35))
             text(a, y + 20, "ЗНАК");
@@ -333,11 +339,13 @@ static void panel(void)
                                      {"БЛОКИРОВКА", "ЗАПИСИ НМЛ"},
                                      {"БЛОКИРОВ-", "КА φ"}};
     int i, j;
-    box(105, 20, 1590, 504, 1);
-    ring(119, 74, 8);
-    ring(1681, 74, 8);
-    box(132, 38, 1536, 468, 32);
-    box(140, 46, 1520, 452, 26);
+    if (!framed) {
+        box(105, 20, 1590, 504, 1);
+        ring(119, 74, 8);
+        ring(1681, 74, 8);
+        box(132, 38, 1536, 468, 32);
+        box(140, 46, 1520, 452, 26);
+    }
     label(900, 54, 17, 131, "СУММАТОР");
     bank(1605, 91, SUM, 37);
     label(875, 130, 16, 40, "РЕГИСТР АРИФМЕТИЧЕСКОГО УСТРОЙСТВА");
@@ -354,11 +362,14 @@ static void panel(void)
     lamp(910, 293, OMEGA);
     label(866, 313, 14, 12, "φ");
     label(910, 313, 14, 12, "ω");
-    clock_face(888, 401);
+    if (!framed)
+        clock_face(888, 401);
     label(492, 378, 14, 38, "РЕЖИМЫ РАБОТЫ");
     label(1110, 378, 13, 12, "ПРИЧИНЫ ОСТАНОВКИ");
     label(1440, 378, 14, 24, "НЕ ВЫКЛЮЧЕНО");
     for (i = 0; i < 16; i++) {
+        if (framed && (X(pos[i] - 16) < detail_clip->left || X(pos[i] + 16) >= detail_clip->right))
+            continue;
         lamp(pos[i], 414, MODES + i);
         for (j = 0; j < 3 && names[i][j]; j++)
             label(pos[i], 435 + 18 * j, 12,
@@ -370,6 +381,8 @@ static void toggle(int x, int y, int id)
     int d = display_state->key[id] ? -1 : 1;
     int tip = display_state->pressed == id ? 9 : 18;
     int lever[] = {-3, 0, -5, 0, 5, 0, 3, 0};
+    if (framed && (Y(y - 14) < detail_clip->top || Y(y + 14) >= detail_clip->bottom))
+        return;
     hit(id, x, y, 16, 19);
     SelectObject(dc, display_state->disabled[id] ? quiet : normal_pen);
     socket_outline(x, y);
@@ -406,6 +419,8 @@ static void button(int x, int y, int id)
     int pushed = display_state->pressed == id;
     int latch = display_state->key[id] && id >= DRUM_LOCK;
     int radius = id >= POWER && id < DRUM_LOCK ? 21 : 17;
+    if (framed && (Y(y - radius) < detail_clip->top || Y(y + radius) >= detail_clip->bottom))
+        return;
     hit(id, x, y, radius + 2, radius + 2);
     SelectObject(dc, display_state->disabled[id] ? quiet : normal_pen);
     disk(x, y, radius, pushed ? ink : paper);
@@ -505,33 +520,38 @@ static void supply(void)
 {
     int i, j;
     static const char *s[] = {"СЕТЬ", "НАКАЛ-СМЕЩЕНИЕ", "АНОД"};
-    meter();
-    for (i = 0; i < 2; i++) {
-        int x = 117 + i * 130;
-        hit(DIAL1 + i, x, 310, 36, 36);
-        ring(x, 310, 28);
-        ring(x, 310, 21);
-        if (scale >= 1200)
-            for (j = 0; j < 60; j += 5)
-                spoke(x, 310, j, 18, 21);
-        ring(x, 310, 8);
-        for (j = 0; j < 12; j++) {
-            int k = 5 * j + 2;
-            spoke(x, 310, k, 29, 35);
-            if (scale >= 700 || j % 3 == 0)
-                number(x + sx(k, 46), 304 + sy(k, 42), j + 1);
+    if (!framed)
+        meter();
+    if (!framed || framed - 1 >= DIAL1)
+        for (i = 0; i < 2; i++) {
+            int x = 117 + i * 130;
+            hit(DIAL1 + i, x, 310, 36, 36);
+            ring(x, 310, 28);
+            ring(x, 310, 21);
+            if (scale >= 1200)
+                for (j = 0; j < 60; j += 5)
+                    spoke(x, 310, j, 18, 21);
+            ring(x, 310, 8);
+            for (j = 0; j < 12; j++) {
+                int k = 5 * j + 2;
+                spoke(x, 310, k, 29, 35);
+                if (scale >= 700 || j % 3 == 0)
+                    number(x + sx(k, 46), 304 + sy(k, 42), j + 1);
+            }
+            j = display_state->selector[i] * 5 + 2;
+            spoke(x, 310, j, 7, 28);
+            disk(x + sx(j, 16), 310 + sy(j, 16), 5,
+                 display_state->pressed == DIAL1 + i ? lit : ink);
+            if (scale >= 1250) {
+                spoke(x, 310, j - 1, 18, 26);
+                spoke(x, 310, j + 1, 18, 26);
+                disk(x, 310, 4, paper);
+            }
         }
-        j = display_state->selector[i] * 5 + 2;
-        spoke(x, 310, j, 7, 28);
-        disk(x + sx(j, 16), 310 + sy(j, 16), 5, display_state->pressed == DIAL1 + i ? lit : ink);
-        if (scale >= 1250) {
-            spoke(x, 310, j - 1, 18, 26);
-            spoke(x, 310, j + 1, 18, 26);
-            disk(x, 310, 4, paper);
-        }
-    }
     for (i = 0; i < 3; i++) {
         int x = 94 + 86 * i;
+        if (framed && framed - 1 >= DIAL1)
+            break;
         disk(x, 364, 5, display_state->key[POWER + i * 2] ? lit : paper);
         label(x, 374, 12, 9, "ВКЛЮЧЕНО");
         button(x, 406, POWER + i * 2);
@@ -603,7 +623,13 @@ static void plate(void)
 static void keyboard(void)
 {
     int i, j;
-    box(565, 181, 690, 174, 10);
+    if (framed)
+        box(framed - 1 < 48 || framed - 1 == CLEAR_LEFT || framed - 1 == ENTER_LEFT ? 565 : 800,
+            181,
+            framed - 1 < 48 || framed - 1 == CLEAR_LEFT || framed - 1 == ENTER_LEFT ? 227 : 455,
+            174, 10);
+    else
+        box(565, 181, 690, 174, 10);
     for (i = 0; i < 18; i++) {
         int x = 612 + 31 * i + 6 * (i / 3) + (i >= 6 ? 39 : 0);
         for (j = 0; j < 8; j++) {
@@ -826,11 +852,30 @@ static void render(HDC target, int width, int left, int top, const ConsoleState 
         }
         /* Skip the other half of the console in close-ups. The main view
            always traverses both halves to populate the hit rectangles. */
-        if (!detail_clip || dy + px(560) >= detail_clip->top)
-            panel();
-        dy += px(514);
-        if (!detail_clip || dy <= detail_clip->bottom)
-            desk();
+        if (framed) {
+            int id = framed - 1;
+            if (id >= CONTROLS)
+                panel();
+            else if (id >= WATCH)
+                clock_face(888, 401);
+            else {
+                dy += px(514);
+                if (id < POWER)
+                    keyboard();
+                else if (id < DRUM_LOCK || id >= DIAL1)
+                    supply();
+                else if (id < ADDRESS_ENABLE)
+                    transport();
+                else
+                    right_side();
+            }
+        } else {
+            if (!detail_clip || dy + px(560) >= detail_clip->top)
+                panel();
+            dy += px(514);
+            if (!detail_clip || dy <= detail_clip->bottom)
+                desk();
+        }
     }
     SelectObject(dc, oldbrush);
     SelectObject(dc, oldpen);
@@ -881,13 +926,67 @@ void detail_view(HDC target, const RECT *area, int width, int x, int y, const Co
     memcpy(lamps, saved_lamps, sizeof lamps);
 }
 
+/* Frame complete groups in foldout coordinates. Keep the free loupe independent. */
+static RECT detail_group(int item)
+{
+    RECT b;
+    int x = centers[item].x, y = centers[item].y;
+    if (item < POWER) {
+        if (x < 813)
+            SetRect(&b, 560, 690, 797, 875);
+        else
+            SetRect(&b, 797, 690, 1260, 875);
+    } else if (item < DRUM_LOCK)
+        SetRect(&b, 45, 867, 313, 1019);
+    else if (item < MAG_STOP)
+        SetRect(&b, 319, 728, 535, 860);
+    else if (item < INITIAL)
+        SetRect(&b, 290, 880, 612, 1001);
+    else if (item < STOP_KEY)
+        SetRect(&b, 593, 898, 778, 1000);
+    else if (item < REPEAT_KEY)
+        SetRect(&b, 778, 898, 1127, 1000);
+    else if (item < ADDRESS_ENABLE)
+        SetRect(&b, 1126, 880, 1304, 1001);
+    else if (item < BLOCK_PHI)
+        SetRect(&b, 1277, 605, 1760, 697);
+    else if (item < ERASE_RIGHT)
+        SetRect(&b, 1340, 698, 1700, 766);
+    else if (item < TRANSFER)
+        SetRect(&b, 1290, 748, 1765, 861);
+    else if (item < INSPECT)
+        SetRect(&b, 1327, 860, 1710, 932);
+    else if (item < DIAL1)
+        SetRect(&b, 1290, 932, 1765, 1014);
+    else if (item < WATCH)
+        SetRect(&b, 54, 764, 307, 882);
+    else if (item < CONTROLS)
+        SetRect(&b, 801, 328, 975, 474);
+    else if (item < CONTROLS + OP) {
+        x = max(331, min(1465, x));
+        SetRect(&b, x - 175, y - 25, x + 175, y + 38);
+    } else if (item < CONTROLS + PC)
+        SetRect(&b, 159, 282, 382, 369);
+    else if (item < CONTROLS + COMMAND)
+        SetRect(&b, 375, 282, 816, 369);
+    else if (item < CONTROLS + PHI)
+        SetRect(&b, 948, 282, 1652, 369);
+    else if (item < CONTROLS + MODES)
+        SetRect(&b, 827, 269, 949, 332);
+    else {
+        x = max(280, min(1540, x));
+        SetRect(&b, x - 141, 397, x + 141, 491);
+    }
+    return b;
+}
+
 /* The idle strip shows both complete registers, grouped by octal digit.
    Render the original glass and bezels without assigning any hit rectangles. */
 void instrument_detail(HDC target, RECT area, const ConsoleState *state, int item, int column)
 {
     int w = area.right - area.left, h = area.bottom - area.top;
     if (item < 0) {
-        int row, i, mid, step = min(26, (w - 28) / 41), save = SaveDC(target);
+        int row, i, mid, step = max(3, min(26, (w - 20) / 43)), save = SaveDC(target);
 
         int low = GetDeviceCaps(target, BITSPIXEL) * GetDeviceCaps(target, PLANES) <= 8;
         if (!save)
@@ -903,40 +1002,68 @@ void instrument_detail(HDC target, RECT area, const ConsoleState *state, int ite
         mid = area.left + w / 2;
         for (row = 0; row < 2; row++) {
             int n = row ? 18 : 37, pitch = row ? min(32, step * 2) : step;
-            int length = (n - 1) * pitch + ((n - 1) / 3) * pitch / 3;
+            int length = (n - 1) * pitch + ((n - 1) / 3) * pitch / 2;
             scale = WIDTH * pitch / 34;
-            dy = area.top + (row ? 3 : 1) * h / 4 + (row ? 1 : -5);
+            dy = area.top + (row ? 3 : 1) * h / 4 + (row ? 0 : -8);
             for (i = 0; i < n; i++) {
-                dx = mid + length / 2 - i * pitch - (i / 3) * pitch / 3;
+                dx = mid + length / 2 - i * pitch - (i / 3) * pitch / 2;
                 socket_outline(0, 0);
                 lens_face(0, 0, (row ? COMMAND : SUM) + i);
-                if (h >= 136)
-                    number(0, 20, i + 1);
+                if (h >= 136 && pitch >= 12) {
+                    int old_scale = scale, old_y = dy;
+                    dy += pitch / 2 + 3;
+                    scale = min(1550, pitch * WIDTH / 20);
+                    number(0, 0, i + 1);
+                    scale = old_scale;
+                    dy = old_y;
+                }
             }
         }
         RestoreDC(dc, save);
         free_palette();
     } else {
-        int x = centers[item].x, y = centers[item].y, size = min(2 * WIDTH, h * WIDTH / 120);
-        RECT mark;
+        RECT group = detail_group(item), frame, mark;
+        int gw = group.right - group.left, gh = group.bottom - group.top;
+        int size = max(1, min(2 * WIDTH, min((w - 4) * WIDTH / gw, (h - 2) * WIDTH / gh)));
         int cx, cy, radius;
-        if (item < SIGN_PLUS) {
-            y = 781;
-            size = min(WIDTH * 3 / 2, h * WIDTH / 174);
-        } else if (item >= CONTROLS)
-            size = min(WIDTH * 2, h * WIDTH / 83);
-        size = max(size, WIDTH * 2 / 3);
-        x = max(w * WIDTH / 2 / size, min(x, WIDTH - w * WIDTH / 2 / size));
-        detail_view(target, &area, size, x * size / WIDTH, y * size / WIDTH, state, -1);
-        cx = area.left + w / 2 + (centers[item].x - x) * size / WIDTH;
-        cy = area.top + h / 2 + (centers[item].y - y) * size / WIDTH;
-        radius = (item < SIGN_PLUS ? 11 : 21) * size / WIDTH;
+        frame.left = area.left + (w - gw * size / WIDTH) / 2;
+        frame.top = area.top + (h - gh * size / WIDTH) / 2;
+        frame.right = frame.left + gw * size / WIDTH;
+        frame.bottom = frame.top + gh * size / WIDTH;
+        FillRect(target, &area, GetSysColorBrush(COLOR_BTNFACE));
+        framed = item + 1;
+        detail_view(target, &frame, size,
+                    (frame.right - frame.left) / 2 + group.left * size / WIDTH,
+                    (frame.bottom - frame.top) / 2 + group.top * size / WIDTH, state, -1);
+        framed = 0;
+        cx = frame.left + (centers[item].x - group.left) * size / WIDTH;
+        cy = frame.top + (centers[item].y - group.top) * size / WIDTH;
+        radius = (item < SIGN_PLUS                 ? 11
+                  : item == DIAL1 || item == DIAL2 ? 52
+                  : item >= CONTROLS               ? 16
+                                                   : 21) *
+                 size / WIDTH;
         SetRect(&mark, cx - radius, cy - radius, cx + radius + 1, cy + radius + 1);
         if (column) {
-            mark.top = area.top + 2;
-            mark.bottom = area.bottom - 2;
+            mark.top = frame.top + 2;
+            mark.bottom = frame.bottom - 2;
         }
-        FrameRect(target, &mark, GetSysColorBrush(COLOR_HIGHLIGHT));
+        mark.left = max(frame.left, mark.left);
+        mark.right = min(frame.right, mark.right);
+        mark.top = max(frame.top, mark.top);
+        mark.bottom = min(frame.bottom, mark.bottom);
+        /* Leave the inscription and lever tips clear on tight switch rows. */
+        if (item >= DRUM_LOCK && item < DIAL1) {
+            RECT tick = mark;
+            tick.top = cy - radius / 2;
+            tick.bottom = cy + radius / 2;
+            tick.right = tick.left + 2;
+            FillRect(target, &tick, GetSysColorBrush(COLOR_HIGHLIGHT));
+            tick.right = mark.right;
+            tick.left = tick.right - 2;
+            FillRect(target, &tick, GetSysColorBrush(COLOR_HIGHLIGHT));
+        } else
+            FrameRect(target, &mark, GetSysColorBrush(COLOR_HIGHLIGHT));
     }
 }
 void illustration(HDC target, int id, int width, int height, const ConsoleState *state,
