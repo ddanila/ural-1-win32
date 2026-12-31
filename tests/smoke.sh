@@ -18,6 +18,7 @@ if [[ $# == 0 ]]; then
     for res in 1024x768 640x480 800x600 1280x960 1920x1080; do
         timeout 100 xvfb-run -a -s "-screen 0 ${res}x24" bash "$0" "$res"
     done
+    timeout 90 xvfb-run -a -s "-screen 0 1024x768x24" bash tests/navigation.sh
     timeout 90 xvfb-run -a -s "-screen 0 1024x768x24" bash tests/preferences.sh
     exit
 fi
@@ -118,7 +119,7 @@ xdotool key Return
 wait_for '^Ural-1 - Verified - era-demo'
 shot translator
 xdotool key alt+p c
-wait_for '^Ural-1$'
+wait_for '^Ural-1( \*)?$'
 xdotool key alt+p t 1
 wait_for '^Ural-1 - Ready - Guide 1'
 xdotool key alt+m f alt+m i
@@ -128,7 +129,7 @@ context_help guide
 xdotool key --delay 100 73 73 73 73 73
 wait_for '^Ural-1 - Verified - Guide 1'
 xdotool key alt+p c
-wait_for '^Ural-1$'
+wait_for '^Ural-1( \*)?$'
 xdotool key alt+p l
 wait_for '^Software library'
 xdotool type era-demo
@@ -153,7 +154,7 @@ shot rules
 xdotool key --delay 100 Escape 71
 wait_for '^Ural-1 - Verified - era-demo'
 xdotool key alt+p c
-wait_for '^Ural-1$'
+wait_for '^Ural-1( \*)?$'
 xdotool key alt+f x
 wait "$pid"
 trap - EXIT

@@ -87,11 +87,23 @@ bit was on for only part of the display interval.
 | Try an example | [Library](library.png) · [Listing](listing.png) · [Guided Addition](guide.png) |
 | Inspect execution | [Drum](debugger.png) · [Following the program counter](mapped.png) · [Trace](trace.png) · [Breakpoints](rules.png) |
 
+With `E14-standard`, select an early Trace row and let the job finish.
+The [expired selection](trace-expired.png) shows row 12,895, the oldest
+of 4,096 retained instructions after 16,990 completed. Press Ctrl+F and
+search for PC `2342` to find the final halt.
+
 Search for `schetchik` in the [offline reference](reference.png) and
 choose **Locate on console**. The [context menu](context.png) can copy
 the whole counter. The [optional toolbar](toolbar.png) sits below the desk.
 
 ## Windows 95
+
+In the library, open `square` and use Ctrl+G to [select line 250](win95-line.png).
+Use Ctrl+F in the [drum](win95-find.png), then Shift+F10 to open
+[actions for the selected word](win95-drum-menu.png). The
+[trace menu](win95-trace-menu.png) links an executed instruction back
+to its drum address. The [paper warning](win95-paper-warning.png)
+shows the export choice on a 16-color desktop.
 
 See [Operator](win95-operator.png) and [Research](win95-research.png)
 on an English Windows 95 desktop with 256 colors. Compare the

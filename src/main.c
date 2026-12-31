@@ -401,6 +401,9 @@ static const char *describe_menu(unsigned id)
         return "Save the current magnetic recording.";
     case OPEN_STATE:
         return "Restore a saved machine session.";
+    case WARN_PAPER:
+        return "Offer to export unsaved paper before replacing it.";
+    case SAVE_STATE_AS:
     case SAVE_STATE:
         return "Save the machine, media and paper together.";
     case FORGET:
@@ -848,6 +851,7 @@ static void menus(HWND w)
     CHECK(MAGNIFY, magnify);
     CHECK(ANIMATE, animations);
     CHECK(GUARD, guard);
+    CHECK(WARN_PAPER, warn_paper);
     CHECK(REMEMBER, keep_history);
     while (GetMenuItemCount(recent_menu) > 2)
         DeleteMenu(recent_menu, 2, MF_BYPOSITION);
@@ -873,7 +877,7 @@ static void menus(HWND w)
         *dest = 0;
         AppendMenu(recent_menu, MF_STRING | (ok ? MF_ENABLED : MF_GRAYED), RECENT + i, label);
     }
-    for (i = OPEN_STATE; i <= SAVE_STATE; i++)
+    for (i = OPEN_STATE; i <= SAVE_STATE_AS; i++)
         EnableMenuItem(menu, i,
                        MF_BYCOMMAND | (!example.active && run.cpu.stop ? MF_ENABLED : MF_GRAYED));
     CHECK(SPLIT, run.cpu.split);
@@ -909,6 +913,7 @@ static void display(HWND w, DWORD now)
     drives_view(0);
     print_view(0);
     library_update();
+    document_title();
     debugger(0);
     InvalidateRect(w, NULL, FALSE);
 }
@@ -1255,7 +1260,20 @@ static void command(HWND w, int id)
         if (!keep_history || !recent[n][0])
             return;
         suspended++;
-        if (recent_type[n] == 3)
+        if (GetFileAttributes(recent[n]) == INVALID_FILE_ATTRIBUTES &&
+            (GetLastError() == ERROR_FILE_NOT_FOUND || GetLastError() == ERROR_PATH_NOT_FOUND)) {
+            char question[MAX_PATH + 80];
+            sprintf(question, "File not found:\n%s\nRemove this item from Recent files?",
+                    recent[n]);
+            if (MessageBox(w, question, "Recent files",
+                           MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) == IDYES) {
+                for (; n < RECENTS - 1; n++) {
+                    strcpy(recent[n], recent[n + 1]);
+                    recent_type[n] = recent_type[n + 1];
+                }
+                recent[n][0] = 0;
+            }
+        } else if (recent_type[n] == 3)
             snapshot_dialog(0, recent[n]);
         else
             open_tape(recent_type[n], recent[n]);
@@ -1322,10 +1340,14 @@ static void command(HWND w, int id)
     case DEBUGGER:
         debugger(1);
         break;
+    case WARN_PAPER:
+        warn_paper = !warn_paper;
+        break;
     case OPEN_STATE:
     case SAVE_STATE:
+    case SAVE_STATE_AS:
         suspended++;
-        snapshot_dialog(id == SAVE_STATE, NULL);
+        snapshot_dialog(id - OPEN_STATE, NULL);
         suspended--;
         break;
     case LIBRARY:
@@ -1427,9 +1449,9 @@ static int shortcut(WPARAM key)
         case 'D':
             return DEBUGGER;
         case 'O':
-            return OPEN_P;
+            return GetKeyState(VK_SHIFT) < 0 ? OPEN_STATE : OPEN_P;
         case 'S':
-            return SAVE_M;
+            return GetKeyState(VK_SHIFT) < 0 ? SAVE_STATE : SAVE_M;
         case 'R':
             return RESET;
         case 'P':
@@ -1798,7 +1820,7 @@ static LRESULT CALLBACK window_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
                 w, "Discard the unfinished recording and exit? Choose No to return and finish it.",
                 "Exit Ural-1", MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) != IDYES)
             return 0;
-        if (safe_to_close()) {
+        if (document_leave() && safe_to_close()) {
             pref_write("DetailMask", detail_mask);
             pref_write("PinnedInstrument", pinned);
             pref_write("Hints", hints);
@@ -1852,8 +1874,9 @@ static HMENU menu_bar(void)
     ITEM(SAVE_M, "&Save magnetic tape\tCtrl+S");
     ITEM(SAVE_AS_M, "Save &as...");
     SEP;
-    ITEM(OPEN_STATE, "Open sess&ion...");
-    ITEM(SAVE_STATE, "Save session as (&U1S)...");
+    ITEM(OPEN_STATE, "Open sess&ion...\tCtrl+Shift+O");
+    ITEM(SAVE_STATE, "Save session (&U1S)\tCtrl+Shift+S");
+    ITEM(SAVE_STATE_AS, "Save session as...");
     SEP;
     recent_menu = CreatePopupMenu();
     AppendMenu(recent_menu, MF_STRING, REMEMBER, "&Remember files");
@@ -1881,6 +1904,7 @@ static HMENU menu_bar(void)
     ITEM(GROUP_COUNT, "Count &groups");
     SEP;
     ITEM(GUARD, "&Confirm destructive actions");
+    ITEM(WARN_PAPER, "Warn before discarding printer outp&ut");
     ITEM(POWER_OFF, "Power &off");
     ITEM(RESTORE_POWER, "Restore po&wer");
     MENU("&Programs");
@@ -1972,6 +1996,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPSTR args, int show)
         return 1;
     project(GetTickCount());
     paper_preferences(0);
+    document_reset("");
     if (!intro_seen) {
         message("Ready. Shift+F5 runs Division. Help > Getting started for a tour. Esc dismisses.");
         intro_seen = 1;

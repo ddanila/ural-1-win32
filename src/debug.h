@@ -1,7 +1,15 @@
 #ifndef URAL_DEBUG_H
 #define URAL_DEBUG_H
 #include "library.h"
-enum { DEBUGGER = 710, OPEN_STATE, SAVE_STATE, HISTORY = 4096, MAX_BREAKS = 128 };
+enum {
+    DEBUGGER = 710,
+    OPEN_STATE,
+    SAVE_STATE,
+    SAVE_STATE_AS,
+    WARN_PAPER,
+    HISTORY = 4096,
+    MAX_BREAKS = 128
+};
 typedef struct {
     unsigned first, last, write, enabled;
 } Break;
@@ -42,6 +50,9 @@ int debug_match(unsigned addr, int write);
 void debug_format(char *line, const Entry *e);
 void decode(char *s, unsigned value);
 Entry *history(unsigned n);
+enum { BY_WORD, BY_INSTRUCTION, BY_PAIR, BY_PC, BY_WRITE, BY_EVENT, BY_CHANGED };
+const char *valid_debug_search(const Search *q);
+int debug_find(const Search *q, int trace, int start, int reverse);
 int dump_trace(FILE *f);
 int dump_drum(FILE *f);
 void debug_record(FILE *stream);
@@ -49,6 +60,14 @@ int copy_value(HWND owner, const char *text);
 void debugger(int open);
 int debugger_message(MSG *msg);
 void debug_listing(void);
+void document_reset(const char *path);
+void document_title(void);
+int document_dirty(void);
+int document_leave(void);
+extern int warn_paper;
+int paper_confirm(void);
+void paper_preserved(void);
+unsigned paper_revision(void);
 void snapshot_dialog(int save, const char *file);
 int snapshot_write(FILE *f);
 int snapshot_load(FILE *f, int prompt);

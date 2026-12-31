@@ -252,3 +252,126 @@ void debug_after(const struct ural1_event *ev)
         memset(e, 0, sizeof *e);
     }
 }
+
+/* Search only the loaded drum and the retained history. Parsing and matching
+   are independent of the width and presentation of the debugger list. */
+static const char *const events[] = {"tape", "punched",     "play",      "record", "print", "feed",
+                                     "stop", "translation", "execution", "skip",   "retry", NULL};
+static int event_index(const char *s)
+{
+    int i;
+    for (i = 0; events[i]; i++)
+        if (!stricmp(s, events[i]))
+            return i;
+    return -1;
+}
+const char *valid_debug_search(const Search *q)
+{
+    const char *s = q->value, *space;
+    unsigned n = strlen(s), i;
+    if (q->mode == BY_EVENT)
+        return event_index(s) < 0 ? "Tape, punched, play, record, print, feed, stop, translation."
+                                  : NULL;
+    if (q->mode == BY_INSTRUCTION) {
+        if (*s == '-')
+            s++;
+        space = strchr(s, ' ');
+        n = space ? (unsigned)(space - s) : strlen(s);
+        for (i = 0; i < 32; i++)
+            if (n == strlen(operations[i]) && !strnicmp(operations[i], s, n))
+                break;
+        if (i == 32)
+            return "Use a mnemonic such as ADD or JMP 0020.";
+        if (!space)
+            return NULL;
+        while (*space == ' ')
+            space++;
+        return *space && strlen(space) <= 4 && !space[strspn(space, "01234567")]
+                   ? NULL
+                   : "Use one to four octal operand digits.";
+    }
+    if (!n || strspn(s, "01234567") != n)
+        return "Use octal digits 0 through 7.";
+    if (q->mode == BY_WORD)
+        return n == 6 ? NULL : "Enter exactly six octal digits.";
+    if (q->mode == BY_PAIR)
+        return n == 12 ? NULL : "Enter exactly twelve octal digits.";
+    return n <= 4 && strtoul(s, NULL, 8) < 2048 ? NULL : "Use an address from 0000 to 3777.";
+}
+static int event_matches(const Entry *e, int event)
+{
+    switch (event) {
+    case 0:
+        return !!e->device;
+    case 1:
+        return e->device == URAL1_PUNCH;
+    case 2:
+        return e->device == URAL1_PLAY;
+    case 3:
+        return e->device == URAL1_RECORD;
+    case 4:
+        return e->output == URAL1_PRINT;
+    case 5:
+        return e->output == URAL1_FEED;
+    case 6:
+        return !!e->stop;
+    case 7:
+        return e->stage == 1;
+    case 8:
+        return e->stage == 2;
+    case 9:
+        return e->idle == URAL1_IDLE_SKIP;
+    case 10:
+        return e->idle == URAL1_IDLE_RETRY;
+    }
+    return 0;
+}
+int debug_find(const Search *q, int trace, int start, int reverse)
+{
+    int count = trace ? (int)dbg->count : 2048, i, mode = q->mode;
+    unsigned value = 0, second = 0;
+    int event = 0;
+    const char *operand = NULL;
+    if (mode != BY_CHANGED && valid_debug_search(q))
+        return -1;
+    if (mode == BY_PAIR) {
+        char half[7];
+        memcpy(half, q->value, 6);
+        half[6] = 0;
+        value = strtoul(half, NULL, 8);
+        second = strtoul(q->value + 6, NULL, 8);
+    } else if (mode == BY_INSTRUCTION) {
+        const char *s = q->value + (*q->value == '-');
+        operand = strchr(s, ' ');
+        for (value = 0; value < 32; value++) {
+            unsigned n = strlen(operations[value]);
+            if (!strnicmp(s, operations[value], n) && (!s[n] || s[n] == ' '))
+                break;
+        }
+        if (operand)
+            second = strtoul(operand, NULL, 8);
+    } else if (mode == BY_EVENT)
+        event = event_index(q->value);
+    else
+        value = strtoul(q->value, NULL, 8);
+    if (start < 0 || start >= count)
+        start = reverse ? 0 : count - 1;
+    for (i = 1; i <= count; i++) {
+        int n = (start + count + (reverse ? -i : i)) % count;
+        Entry *e = trace ? history(n) : NULL;
+        unsigned word = e ? e->cmd : cpu->drum[n];
+        if ((mode == BY_WORD && word == value) ||
+            (mode == BY_PAIR && !trace && !(n & 1) && word == value &&
+             cpu->drum[n + 1] == second) ||
+            (mode == BY_CHANGED && !trace && dbg->dirty[n]) ||
+            (mode == BY_INSTRUCTION && ((word >> 12) & 037) == value &&
+             (*q->value != '-' || (word & 0400000)) && (!operand || (word & 07777) == second)) ||
+            (mode == BY_PC && e && e->pc == value) ||
+            (mode == BY_WRITE && e && e->writes &&
+             (e->first <= e->last ? value >= e->first && value <= e->last
+                                  : value >= e->first || value <= e->last)) ||
+            (mode == BY_EVENT && e && event_matches(e, event)))
+            return n;
+    }
+    return -1;
+}

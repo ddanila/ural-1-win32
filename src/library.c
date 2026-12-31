@@ -18,9 +18,12 @@ enum {
     DEBUG_PLAY,
     LINK_PC,
     LINE_BREAK,
+    CLEAR_QUERY,
+    FIND_SOURCE,
+    GOTO_SOURCE,
     SECONDARY
 };
-static HWND search_label, mapping;
+static HWND search_label, mapping, clear_query, find_source, goto_source, work_title;
 static HWND browser, query, category, live, index_box, details, play, listing, summary;
 static HWND debug_play, link_pc, line_break;
 static int linked, last_line, page_base;
@@ -103,6 +106,40 @@ static int contains(const char *s, const char *q)
     }
     return 0;
 }
+static int matches(const Work *r, const char *query_text)
+{
+    char word[100];
+    while (*query_text) {
+        size_t n;
+        query_text += strspn(query_text, " \t");
+        n = strcspn(query_text, " \t");
+        if (!n)
+            break;
+        if (n >= sizeof word)
+            return 0;
+        memcpy(word, query_text, n);
+        word[n] = 0;
+        if (!contains(r->id, word) && !contains(r->title, word) && !contains(r->source, word) &&
+            !contains(categories[r->category], word) && !contains(r->variant, word))
+            return 0;
+        query_text += n;
+    }
+    return 1;
+}
+static const char *library_status(void)
+{
+    if (selected < 0)
+        return "No matches. Clear the filter.";
+    if (!catalog[selected].bundle)
+        return "Reference only. No runnable tape.";
+    if (run.erase)
+        return "Wait for drum erase to finish.";
+    if (run.cpu.device)
+        return "Finish or reset the transfer first.";
+    if (!run.cpu.stop)
+        return "Press F6 to stop the console first.";
+    return "Ready. Enter runs this example.";
+}
 static void selection(void)
 {
     char data[4096];
@@ -114,6 +151,8 @@ static void selection(void)
     enabled(play, selected >= 0 && catalog[selected].bundle && run.cpu.stop && !run.cpu.device &&
                       !run.erase);
     enabled(debug_play, IsWindowEnabled(play));
+    change(summary, library_status());
+    change(work_title, selected < 0 ? "No selection" : catalog[selected].title);
     if (selected < 0) {
         SetWindowText(details, "No matches.\r\n\r\nTry a shorter title or scan number, choose All "
                                "categories or clear Available to run.");
@@ -121,18 +160,19 @@ static void selection(void)
     }
     row = &catalog[selected];
     b = row->bundle;
-    sprintf(data, "%s\r\n%s   |   %s\r\n\r\n%s   /   %s\r\nSource scans  %s\r\nVariant  %s\r\n\r\n",
-            row->title, row->id, b ? "Available to run" : "Catalogue only",
-            categories[row->category], origins[row->category], row->source, row->variant);
+    sprintf(data, "%s   |   %s\r\n\r\n%s   /   %s\r\nSource scans  %s\r\nVariant  %s\r\n\r\n",
+            row->id, b ? "Available to run" : "Catalogue only", categories[row->category],
+            origins[row->category], row->source, row->variant);
     if (b)
         sprintf(data + strlen(data),
-                "Input  %s\r\nExpected  %s\r\n\r\n%s\r\n%u execution tacts   /   Printed lines  %u"
+                "INPUT\r\n%s\r\n\r\nEXPECTED RESULT\r\n%s\r\n\r\n%s\r\n%u execution tacts   /   "
+                "Printed lines  %u"
                 "\r\n\r\n",
                 b->inputs, b->expected,
                 b->translator ? "Translate to blank magnetic tape, then reload"
                               : "Punched loader and magnetic tape",
                 b->tacts, (unsigned)(strlen(b->paper) / 13));
-    sprintf(data + strlen(data), "Research result\r\n%s\r\n\r\n%s\r\n\r\nResearch replay\r\n%s",
+    sprintf(data + strlen(data), "RESEARCH RESULT\r\n%s\r\n\r\n%s\r\n\r\nRESEARCH REPLAY\r\n%s",
             row->result, row->comparison, row->replay);
     SetWindowText(details, data);
 }
@@ -143,6 +183,7 @@ static void filter(void)
     int group = SendMessage(category, CB_GETCURSEL, 0, 0);
     int only = SendMessage(live, BM_GETCHECK, 0, 0);
     GetWindowText(query, q, sizeof q);
+    enabled(clear_query, *q != 0);
     SendMessage(index_box, WM_SETREDRAW, FALSE, 0);
     SendMessage(index_box, LB_RESETCONTENT, 0, 0);
     for (i = 0; i < WORKS; i++) {
@@ -150,10 +191,9 @@ static void filter(void)
         int pos;
         if ((group > 0 && group - 1 != r->category) || (only && !r->bundle))
             continue;
-        if (!contains(r->id, q) && !contains(r->title, q) && !contains(r->source, q) &&
-            !contains(categories[r->category], q) && !contains(r->variant, q))
+        if (!matches(r, q))
             continue;
-        sprintf(line, "%s%s   -   %s", r->bundle ? "[Run]  " : "[Ref]  ", r->id, r->title);
+        sprintf(line, "%s   %s   -   %s", r->bundle ? "> [Run]" : "  [Ref]", r->id, r->title);
         pos = SendMessage(index_box, LB_ADDSTRING, 0, (LPARAM)line);
         if (pos < 0)
             break;
@@ -183,11 +223,13 @@ static void resize_browser(int w, int h)
     SelectObject(dc, font);
     ReleaseDC(browser, dc);
     put(search_label, 12, 16, size.right + 6, 20);
-    put(query, 20 + size.right, 12, split - 22 - size.right, 24);
+    put(query, 20 + size.right, 12, split - 86 - size.right, 24);
+    put(clear_query, split - 62, 11, 60, 25);
     put(category, split + 6, 12, w - split - 157, 180);
     put(live, w - 141, 12, 137, 24);
     put(index_box, 12, 46, split - 14, h - 96);
-    put(details, split + 6, 46, w - split - 18, h - 96);
+    put(work_title, split + 6, 46, w - split - 18, 23);
+    put(details, split + 6, 69, w - split - 18, h - 119);
     put(summary, 12, h - 39, w - 375, 32);
     put(debug_play, w - 363, h - 39, 105, 28);
     put(listing, w - 252, h - 39, 110, 28);
@@ -205,6 +247,7 @@ static void open_browser(void)
         search_label = child(browser, "STATIC", "&Search", SS_LEFT, 0);
         query = child(browser, "EDIT", "", WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL, QUERY);
         SendMessage(query, EM_LIMITTEXT, 95, 0);
+        clear_query = button_box(browser, "&Clear", CLEAR_QUERY);
         category =
             child(browser, "COMBOBOX", "", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, CATEGORY);
         SendMessage(category, CB_ADDSTRING, 0, (LPARAM) "All categories");
@@ -217,6 +260,8 @@ static void open_browser(void)
                               WS_TABSTOP,
                           INDEX);
         SendMessage(index_box, LB_SETHORIZONTALEXTENT, 410, 0);
+        work_title = child(browser, "STATIC", "",
+                           SS_CENTER | SS_CENTERIMAGE | SS_NOPREFIX | SS_ENDELLIPSIS, 0);
         details = child(browser, "EDIT", "",
                         WS_BORDER | ES_MULTILINE | ES_READONLY | WS_VSCROLL | WS_TABSTOP, DETAILS);
         SendMessage(details, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELPARAM(10, 10));
@@ -226,8 +271,9 @@ static void open_browser(void)
         play = button_box(browser, "&Run example", PLAY);
         GetClientRect(browser, &r);
         resize_browser(r.right, r.bottom);
-    }
-    filter();
+        filter();
+    } else
+        selection();
     ShowWindow(browser, view_show(V_LIBRARY));
     SetForegroundWindow(browser);
     SetFocus(query);
@@ -247,25 +293,28 @@ static const char *source_text(int id)
 {
     return id == WORKS ? translator_text : catalog[id].bundle->listing;
 }
-static void read_listing(void)
+static int line_count;
+static Search listing_find = {"Find in listing",
+                              "&Text in transliterated source",
+                              "F3 repeats. Shift+F3 searches backwards.",
+                              NULL,
+                              NULL,
+                              0,
+                              0,
+                              ""};
+static int listing_text(int page, char *text)
 {
     const Bundle *b = view_id == WORKS ? NULL : catalog[view_id].bundle;
-    const char *p = starts[shown_page], *end = starts[shown_page + 1];
-    char text[24000], caption[120], *at = text;
-    last_line = 0;
-    page_base = 1;
-    {
-        const char *q = source_text(view_id);
-        while (q < p)
-            if (*q++ == '\n')
-                page_base++;
-    }
+    const char *p = starts[page], *end = starts[page + 1];
+    char *at = text;
+    int header_len;
     if (!b)
         at += sprintf(at, "Era translator\r\nAddress and word in octal\r\n\r\n");
     else
         at += sprintf(
             at, "Input  %s\r\nExpected  %s\r\n%s\r\n", b->inputs, b->expected,
             catalog[view_id].category == 0 ? "Direct listing at 1200. Magnetic run at 0600." : "");
+    header_len = at - text;
     while (p < end) {
         unsigned c = (unsigned char)*p++;
         if (c < 128) {
@@ -282,12 +331,128 @@ static void read_listing(void)
         }
     }
     *at = 0;
+    return header_len;
+}
+static void source_position(void)
+{
+    char caption[128];
+    int row = SendMessage(editor, EM_LINEFROMCHAR, -1, 0) - 3;
+    int line = min(line_count, page_base + max(0, row));
+    sprintf(caption, "%s  |  Page %d of %d  |  Line %d of %d",
+            view_id == WORKS ? "translator" : catalog[view_id].id, shown_page + 1, pages, line,
+            line_count);
+    change(position, caption);
+}
+static void read_listing(void)
+{
+    char text[24000];
+    const char *p = source_text(view_id);
+    last_line = 0;
+    page_base = 1;
+    while (p < starts[shown_page])
+        if (*p++ == '\n')
+            page_base++;
+    listing_text(shown_page, text);
     SetWindowText(editor, text);
-    sprintf(caption, "%s    |    Page %d of %d",
-            view_id == WORKS ? "translator" : catalog[view_id].id, shown_page + 1, pages);
-    SetWindowText(position, caption);
+    source_position();
     enabled(prev_page, shown_page > 0);
     enabled(next_page, shown_page + 1 < pages);
+}
+static void manual_source(void)
+{
+    if (linked) {
+        linked = 0;
+        SendMessage(link_pc, BM_SETCHECK, 0, 0);
+        change(reader, "Listing - transliterated");
+        change(mapping, "Follow PC resumes tracking.");
+    }
+}
+static void source_select(int page, int pos, int len)
+{
+    manual_source();
+    if (page != shown_page) {
+        shown_page = page;
+        read_listing();
+    }
+    SetFocus(editor);
+    SendMessage(editor, EM_SETSEL, pos, pos + len);
+    SendMessage(editor, EM_SCROLLCARET, 0, 0);
+    source_position();
+}
+static const char *valid_line(const Search *q)
+{
+    unsigned long n = strtoul(q->value, NULL, 10);
+    return strspn(q->value, "0123456789") == strlen(q->value) && n && n <= (unsigned)line_count
+               ? NULL
+               : "Enter a source line number within this listing.";
+}
+static void source_jump(int n)
+{
+    const char *p = source_text(view_id);
+    int page = 0, offset, number = n;
+    if (n < 1 || n > line_count)
+        return;
+    while (--n)
+        p = strchr(p, '\n') + 1;
+    while (page + 1 < pages && p >= starts[page + 1])
+        page++;
+    if (page != shown_page) {
+        shown_page = page;
+        read_listing();
+    }
+    offset = SendMessage(editor, EM_LINEINDEX, number - page_base + 3, 0);
+    if (offset < 0)
+        return;
+    source_select(page, offset, SendMessage(editor, EM_LINELENGTH, offset, 0));
+}
+static int source_find(const char *value, int reverse)
+{
+    char text[24000];
+    int i, len = strlen(value);
+    DWORD sel = SendMessage(editor, EM_GETSEL, 0, 0);
+    int start = reverse ? LOWORD(sel) : HIWORD(sel);
+    if (!len)
+        return 0;
+    for (i = 0; i <= pages; i++) {
+        int page = (shown_page + pages + (reverse ? -i : i)) % pages;
+        int pos = listing_text(page, text), hit = -1;
+        for (; text[pos]; pos++) {
+            if (page == shown_page &&
+                ((reverse ? pos + len <= start : pos >= start) == (i == pages)))
+                continue;
+            if (!strnicmp(text + pos, value, len)) {
+                hit = pos;
+                if (!reverse)
+                    break;
+            }
+        }
+        if (hit >= 0) {
+            source_select(page, hit, len);
+            return 1;
+        }
+    }
+    change(mapping, "Text not found in this listing.");
+    return 0;
+}
+static void source_command(int id, int reverse)
+{
+    if (id == GOTO_SOURCE) {
+        char hint[80];
+        Search q = {"Go to source line", "&Line number", NULL, NULL, valid_line, 0, 1, ""};
+        sprintf(hint, "Source lines 1 to %d. Page headings are excluded.", line_count);
+        q.hint = hint;
+        sprintf(q.value, "%d",
+                min(line_count,
+                    page_base + max(0, (int)SendMessage(editor, EM_LINEFROMCHAR, -1, 0) - 3)));
+        if (request_search(reader, &q))
+            source_jump(atoi(q.value));
+    } else {
+        if ((id == FIND_SOURCE || !listing_find.value[0]) && !request_search(reader, &listing_find))
+            return;
+        manual_source();
+        if (source_find(listing_find.value, reverse))
+            change(mapping, "F3 next    Shift+F3 previous");
+    }
 }
 static int export_listing(FILE *out)
 {
@@ -299,7 +464,9 @@ static void resize_reader(int w, int h)
 {
     put(link_pc, 8, 5, 120, 24);
     put(line_break, 134, 5, 154, 24);
-    put(mapping, 296, 10, w - 306, 20);
+    put(find_source, 296, 5, 66, 24);
+    put(goto_source, 368, 5, 70, 24);
+    put(mapping, 446, 6, w - 452, 28);
     put(editor, 8, 34, w - 16, h - 81);
     put(position, 10, h - 37, w - 370, 31);
     put(prev_page, w - 356, h - 39, 72, 29);
@@ -326,6 +493,8 @@ static void open_listing(int id)
         link_pc = child(reader, "BUTTON", "&Follow PC", BS_AUTOCHECKBOX | WS_TABSTOP, LINK_PC);
         line_break = button_box(reader, "Toggle &breakpoint", LINE_BREAK);
         SendMessage(editor, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELPARAM(8, 8));
+        find_source = button_box(reader, "F&ind...", FIND_SOURCE);
+        goto_source = button_box(reader, "&Line...", GOTO_SOURCE);
         mapping = label_box(reader, "");
         position = label_box(reader, "");
         prev_page = button_box(reader, "&Previous", PREV);
@@ -343,6 +512,7 @@ static void open_listing(int id)
                                    : "ASCII preview    |    Export original UTF-8");
     SetWindowText(reader, "Listing - transliterated");
     view_id = id;
+    line_count = 0;
     pages = shown_page = 0;
     p = source_text(id);
     while (*p) {
@@ -350,6 +520,7 @@ static void open_listing(int id)
         starts[pages++] = p;
         do {
             const char *line = strchr(p, '\n');
+            line_count++;
             p = line ? line + 1 : p + strlen(p);
         } while (*p && p - start < 7000);
     }
@@ -608,6 +779,8 @@ static void start(int id)
                    "Ural-1", MB_OK);
         return;
     }
+    if (example.active && !paper_confirm())
+        return;
     create_guide();
     if (!guide || !begin_example(id, GetTickCount()))
         return;
@@ -624,13 +797,13 @@ static void start(int id)
 void library_command(int id)
 {
     if (id == BACK) {
-        if (!example.active)
+        if (!example.active || !paper_confirm())
             return;
         if (reader)
             ShowWindow(reader, SW_HIDE);
         ShowWindow(guide, SW_HIDE);
         end_example(GetTickCount());
-        SetWindowText(desk_window, "Ural-1");
+        document_title();
         SendMessage(desk_window, WM_SIZE, 0, 0);
         SetFocus(desk_window);
     } else if (id == CANCEL_JOB)
@@ -649,11 +822,13 @@ void library_update(void)
     if (browser && IsWindowVisible(browser)) {
         enabled(play, selected >= 0 && catalog[selected].bundle && can_enter());
         enabled(debug_play, IsWindowEnabled(play));
-        change(summary, can_enter() ? "[Run] Example    [Ref] Reference"
-                                    : "Stop and finish the transfer first.");
+        change(summary, library_status());
     }
-    if (example.active && linked && reader && IsWindowVisible(reader))
-        follow_line();
+    if (reader && IsWindowVisible(reader)) {
+        if (example.active && linked)
+            follow_line();
+        source_position();
+    }
     if (example.active && guide)
         refresh_guide();
 }
@@ -729,7 +904,7 @@ static LRESULT CALLBACK view_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
     int id = LOWORD(wp);
     switch (msg) {
     case WM_CTLCOLORSTATIC:
-        if ((HWND)lp == heading) {
+        if ((HWND)lp == heading || (HWND)lp == work_title) {
             SetTextColor((HDC)wp, GetSysColor(COLOR_HIGHLIGHTTEXT));
             SetBkColor((HDC)wp, GetSysColor(COLOR_HIGHLIGHT));
             return (LRESULT)GetSysColorBrush(COLOR_HIGHLIGHT);
@@ -761,6 +936,11 @@ static LRESULT CALLBACK view_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         if (w == browser) {
             if (!play)
                 return 0;
+            if (id == CLEAR_QUERY) {
+                SetWindowText(query, "");
+                SetFocus(query);
+                return 0;
+            }
             if ((id == QUERY && HIWORD(wp) == EN_CHANGE) ||
                 (id == CATEGORY && HIWORD(wp) == CBN_SELCHANGE) || id == LIVE)
                 filter();
@@ -779,6 +959,8 @@ static LRESULT CALLBACK view_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
                      IsWindowEnabled(play))
                 start(selected);
         } else if (w == reader) {
+            if (id == FIND_SOURCE || id == GOTO_SOURCE)
+                source_command(id, 0);
             if (id == LINE_BREAK)
                 toggle_line();
             if (id == LINK_PC || id == PREV || id == NEXT) {
@@ -835,9 +1017,36 @@ static LRESULT CALLBACK view_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
 int library_message(MSG *msg)
 {
     HWND owner = GetParent(msg->hwnd);
-    if (reader && (msg->hwnd == reader || owner == reader))
+    if (reader && (msg->hwnd == reader || owner == reader)) {
+        int ctrl = GetKeyState(VK_CONTROL) < 0;
+        if (msg->message == WM_KEYDOWN) {
+            int key = msg->wParam;
+            if ((ctrl && (key == 'F' || key == 'G')) || key == VK_F3) {
+                source_command(key == VK_F3 ? 0
+                               : key == 'G' ? GOTO_SOURCE
+                                            : FIND_SOURCE,
+                               GetKeyState(VK_SHIFT) < 0);
+                return 1;
+            }
+            if (ctrl && key == 'C') {
+                SendMessage(reader, WM_COMMAND, COPY, 0);
+                return 1;
+            }
+            if (msg->hwnd == editor && key >= VK_PRIOR && key <= VK_DOWN)
+                manual_source();
+        }
+        if ((msg->message == WM_LBUTTONDOWN || msg->message == WM_NCLBUTTONDOWN ||
+             msg->message == 0x020A) &&
+            msg->hwnd == editor)
+            manual_source();
         return IsDialogMessage(reader, msg);
+    }
     if (browser && (msg->hwnd == browser || owner == browser)) {
+        if (msg->message == WM_KEYDOWN && msg->wParam == 'F' && GetKeyState(VK_CONTROL) < 0) {
+            SetFocus(query);
+            SendMessage(query, EM_SETSEL, 0, -1);
+            return 1;
+        }
         if (msg->message == WM_KEYDOWN && msg->wParam == VK_RETURN &&
             (msg->hwnd == query || msg->hwnd == index_box)) {
             SendMessage(browser, WM_COMMAND, PLAY, 0);

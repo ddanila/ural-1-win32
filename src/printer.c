@@ -24,6 +24,7 @@ typedef struct {
     FILE *archive;
     char archive_path[MAX_PATH];
     unsigned long count, page, shown, seen, unread;
+    unsigned revision, preserved;
     Row query;
 } Spool;
 static Spool operator_roll = {.follow = 1}, example_roll;
@@ -111,6 +112,7 @@ static int reserve_line(void)
 static void append(const char *s)
 {
     check_output(s);
+    roll->revision++;
     if (roll->waiting || !reserve_line()) {
         if (roll->waiting < 3)
             strcpy(roll->pending[roll->waiting++], s);
@@ -171,6 +173,32 @@ int save_text(FILE *out)
             return 0;
     return !ferror(out);
 }
+int warn_paper;
+unsigned paper_revision(void) { return roll->revision; }
+void paper_preserved(void) { roll->preserved = roll->revision; }
+static int export_paper(HWND owner)
+{
+    char path[MAX_PATH] = "paper.txt";
+    if (!choose_file(owner, path, 2, 1) || !save_file(owner, path, save_text))
+        return 0;
+    paper_preserved();
+    return 1;
+}
+static int paper_at_risk(void)
+{
+    return warn_paper && roll->revision != roll->preserved && (roll->count || roll->waiting);
+}
+int paper_confirm(void)
+{
+    int answer;
+    if (!paper_at_risk())
+        return 1;
+    answer = MessageBox(desk_window,
+                        "Save all printer output as text before continuing?\nNo discards the "
+                        "unsaved paper. Cancel keeps the current roll.",
+                        "Printer output", MB_YESNOCANCEL | MB_DEFBUTTON3 | MB_ICONQUESTION);
+    return answer == IDNO || (answer == IDYES && export_paper(desk_window));
+}
 static void clear_roll(void)
 {
     if (roll->archive) {
@@ -181,6 +209,9 @@ static void clear_roll(void)
     if (scan.source == roll)
         scan.source = NULL;
     roll->query[0] = 0;
+    if (roll->count || roll->waiting)
+        roll->revision++;
+    roll->preserved = roll->revision;
     roll->unread = 0;
     roll->waiting = 0;
     roll->count = roll->page = roll->shown = roll->seen = 0;
@@ -469,7 +500,6 @@ static BOOL CALLBACK prompt(HWND w, UINT msg, WPARAM wp, LPARAM lp)
 }
 static LRESULT CALLBACK paper_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
 {
-    char name[MAX_PATH] = "paper.txt";
     switch (msg) {
     case WM_PAINT: {
         PAINTSTRUCT ps;
@@ -529,15 +559,17 @@ static LRESULT CALLBACK paper_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
             SetFocus(edit);
             return 0;
         case TEAR:
-            if (roll->count &&
-                MessageBox(w, "Clear every page? Save all as text first to keep a copy.",
-                           "Tear off", MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) != IDYES)
+            if (paper_at_risk()) {
+                if (!paper_confirm())
+                    return 0;
+            } else if ((roll->count || roll->waiting) &&
+                       MessageBox(w, "Clear every page? Save all as text first to keep a copy.",
+                                  "Tear off", MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) != IDYES)
                 return 0;
             clear_roll();
             break;
         case SAVE_PAPER:
-            if (choose_file(w, name, 2, 1))
-                save_file(w, name, save_text);
+            export_paper(w);
             return 0;
         case COPY_LINE:
             if (LOWORD(SendMessage(edit, EM_GETSEL, 0, 0)) ==
@@ -793,9 +825,12 @@ void paper_finish(int commit)
 
 void paper_preferences(int save)
 {
-    if (save > 0)
+    if (save > 0) {
         pref_write("FollowPaper", operator_roll.follow);
-    else {
+        pref_write("WarnPaper", warn_paper);
+    } else {
+        if (!save)
+            warn_paper = pref_read("WarnPaper", 0, 0, 1);
         operator_roll.follow = save ? 1 : pref_read("FollowPaper", 1, 0, 1);
         if (window)
             refresh();

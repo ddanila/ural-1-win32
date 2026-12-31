@@ -258,3 +258,61 @@ int source_view(HWND source)
     }
     return V_DESK;
 }
+
+static BOOL CALLBACK find_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
+{
+    static Search *request;
+    if (msg == WM_INITDIALOG) {
+        int i;
+        request = (Search *)lp;
+        SetWindowText(w, request->title);
+        SetDlgItemText(w, 81, request->label);
+        SetDlgItemText(w, 82, request->value);
+        SendDlgItemMessage(w, 82, EM_LIMITTEXT, sizeof request->value - 1, 0);
+        SetDlgItemText(w, 85, request->hint);
+        if (request->choices) {
+            for (i = 0; request->choices[i]; i++)
+                SendDlgItemMessage(w, 84, CB_ADDSTRING, 0, (LPARAM)request->choices[i]);
+            SendDlgItemMessage(w, 84, CB_SETCURSEL, request->mode, 0);
+        } else {
+            ShowWindow(GetDlgItem(w, 83), SW_HIDE);
+            ShowWindow(GetDlgItem(w, 84), SW_HIDE);
+            if (request->jump)
+                SetDlgItemText(w, IDOK, "Go");
+        }
+        ShowWindow(w, SW_SHOW);
+        UpdateWindow(w);
+        return TRUE;
+    }
+    if (msg == WM_COMMAND && LOWORD(wp) == IDCANCEL) {
+        EndDialog(w, 0);
+        return TRUE;
+    }
+    if (msg == WM_COMMAND && LOWORD(wp) == IDOK) {
+        Search candidate = *request;
+        const char *error;
+        if (request->choices)
+            candidate.mode = SendDlgItemMessage(w, 84, CB_GETCURSEL, 0, 0);
+        if (candidate.mode == CB_ERR)
+            return TRUE;
+        GetDlgItemText(w, 82, candidate.value, sizeof candidate.value);
+        error = !*candidate.value    ? "Enter a value."
+                : candidate.validate ? candidate.validate(&candidate)
+                                     : NULL;
+        if (error) {
+            SetDlgItemText(w, 85, error);
+            SendDlgItemMessage(w, 82, EM_SETSEL, 0, -1);
+            SetFocus(GetDlgItem(w, 82));
+        } else {
+            *request = candidate;
+            EndDialog(w, 1);
+        }
+        return TRUE;
+    }
+    return FALSE;
+}
+int request_search(HWND owner, Search *request)
+{
+    return DialogBoxParam(GetModuleHandle(NULL), MAKEINTRESOURCE(80), owner, find_proc,
+                          (LPARAM)request) == 1;
+}

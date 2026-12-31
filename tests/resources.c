@@ -465,6 +465,30 @@ static void exercise(HWND window)
         if (!save_file(window, path, export_listing))
             errors++;
     }
+    for (i = 0; i < WORKS; i++) {
+        if (!matches(&catalog[i], catalog[i].id) || matches(&catalog[i], "missing9999"))
+            errors++;
+        if (!strcmp(catalog[i].id, "square")) {
+            char text[24000], needle[8];
+            int pos;
+            if (!matches(&catalog[i], "  SQU are "))
+                errors++;
+            open_listing(i);
+            pos = listing_text(0, text);
+            memcpy(needle, text + pos, 4);
+            needle[4] = 0;
+            linked = 1;
+            source_jump(line_count);
+            if (linked || shown_page != pages - 1)
+                errors++;
+            if (!source_find(needle, 0) || shown_page != 0 || !source_find(needle, 1))
+                errors++;
+            source_jump(1);
+            if (shown_page != 0 || LOWORD(SendMessage(editor, EM_GETSEL, 0, 0)) != pos)
+                errors++;
+            ShowWindow(reader, SW_HIDE);
+        }
+    }
     ShowWindow(window, SW_RESTORE);
     for (i = 0; i < 32; i++) {
         if (!(i % 8)) {

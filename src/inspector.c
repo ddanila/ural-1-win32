@@ -5,6 +5,7 @@ enum {
     TRACE,
     RULES,
     DETAIL,
+    FIND_GRID,
     GRID,
     ADDR,
     GO,
@@ -30,7 +31,8 @@ static int narrow;
 static int tab = DRUM, expanded, follow = 1, tail = 1;
 static DWORD refreshed;
 static unsigned previous_total;
-static int trace_index;
+static unsigned selected_seq;
+static int expired;
 static Debug *trace_owner;
 static char painted[128][128];
 static unsigned painted_index[128];
@@ -93,8 +95,8 @@ static void arrange(void)
     y = expanded && tab != TRACE ? (compact ? 190 : 151)
                                  : max(compact ? 98 : 80, (compact ? 5 : 4) * line_height + 8);
     place(regbox, 12, 7, w - 24, y - 9);
-    for (i = DRUM; i <= DETAIL; i++)
-        place(W(i), 8 + (i - DRUM) * min(108, (w - 16) / 4), y, min(108, (w - 16) / 4) - 4, 25);
+    for (i = DRUM; i <= FIND_GRID; i++)
+        place(W(i), 8 + (i - DRUM) * min(108, (w - 16) / 5), y, min(108, (w - 16) / 5) - 4, 25);
     place(header, 11, y + 30, w - 22, line_height);
     {
         int compare = line_height * (compact ? 5 : 4) + 8;
@@ -318,28 +320,27 @@ static void update_grid(void)
                 break;
         SendMessage(W(GRID), WM_SETREDRAW, TRUE, 0);
     }
+    if (!n && tab == TRACE)
+        selected_seq = expired = 0;
     if (n) {
         int at = selection_index();
         if (tab == DRUM && follow)
             at = machine->pc;
-        else if (tab == TRACE && tail)
-            at = n - 1;
         if (tab == TRACE) {
-            if (trace_owner != dbg || dbg->total < previous_total) {
+            unsigned dropped = dbg->total - n;
+            if (trace_owner != dbg || dbg->total < previous_total || tail) {
                 trace_owner = dbg;
-                trace_index = 0;
-                previous_total = 0;
+                selected_seq = tail ? dbg->total : 0;
+                expired = 0;
             }
-            if (at < 0)
-                at = min(trace_index, (int)n - 1);
-            if (!tail && dbg->total > HISTORY && dbg->total > previous_total)
-                at -= min((unsigned)HISTORY, dbg->total - max(previous_total, (unsigned)HISTORY));
+            if (selected_seq && selected_seq <= dropped)
+                expired = 1;
+            at = selected_seq > dropped ? (int)(selected_seq - dropped - 1) : 0;
+            selected_seq = history(at)->seq;
             previous_total = dbg->total;
         }
         if (at < 0)
             at = 0;
-        if (tab == TRACE)
-            trace_index = at;
         if (at != selection_index()) {
             SendMessage(W(GRID), LB_SETCURSEL, at, 0);
             if (tab == DRUM)
@@ -514,7 +515,7 @@ static void update_view(void)
                             : "    No. PC   Word   Instruction  Tacts  Start ms     +ms Event")
                   : " Enabled   Type       Address (octal)");
     if (tab == DRUM)
-        strcpy(s, "> PC   B Execute   W Write   * Changed    Octal address or range");
+        strcpy(s, "> PC   B Execute   W Write   * Changed (Ctrl+Up/Down)");
     else if (tab == TRACE)
         sprintf(s, "%u retained   %u overwritten   %s", dbg->count, dbg->total - dbg->count,
                 dbg->record ? "Recording" : "Flags (hex) 1 Phi  2 Omega  4 Latch  8 Index");
@@ -524,6 +525,9 @@ static void update_view(void)
         sprintf(s,
                 "%u retained   %u overwritten   %s\r\nFlags  1 Phi   2 Omega   4 Latch   8 Index",
                 dbg->count, dbg->total - dbg->count, dbg->record ? "Recording" : "");
+    update_grid();
+    if (tab == TRACE && expired && dbg->count)
+        strcpy(s, "Selected entry expired. Showing oldest retained entry.");
     if (dbg->target)
         sprintf(s, "Run to %04o armed. Cancel in Breakpoints.", dbg->target - 1);
     if (dbg->memory_error)
@@ -539,7 +543,6 @@ static void update_view(void)
     for (i = 0; i < 4; i++)
         if (!!IsWindowEnabled(keys[i]) != !!available(GetDlgCtrlID(keys[i])))
             EnableWindow(keys[i], available(GetDlgCtrlID(keys[i])));
-    update_grid();
     if (tab == TRACE)
         trace_selection();
 }
@@ -548,6 +551,7 @@ static void select_tab(int id)
     int i;
     tab = id;
     memset(painted, 0, sizeof painted);
+    EnableWindow(W(FIND_GRID), tab != RULES);
     EnableWindow(W(DETAIL), tab != TRACE);
     SendMessage(W(GRID), LB_RESETCONTENT, 0, 0);
     SendMessage(W(GRID), LB_SETHORIZONTALEXTENT, 0, 0);
@@ -599,6 +603,7 @@ static void copy_row(int n)
     row_text(n, text);
     copy_value(win, text);
 }
+static void find_grid(int prompt, int reverse, int changed);
 static void perform(int id)
 {
     int n = selection_index();
@@ -613,6 +618,9 @@ static void perform(int id)
     case IDCANCEL:
         ShowWindow(win, SW_HIDE);
         return;
+    case FIND_GRID:
+        find_grid(1, 0, 0);
+        return;
     case GRID:
         if (tab == DRUM) {
             follow = 0;
@@ -621,8 +629,10 @@ static void perform(int id)
                 SetWindowText(W(ADDR), buf);
             }
         }
-        if (tab == TRACE)
-            tail = 0;
+        if (tab == TRACE && n >= 0 && (unsigned)n < dbg->count) {
+            tail = expired = 0;
+            selected_seq = history(n)->seq;
+        }
         break;
     case GO:
     case WATCH_RANGE:
@@ -690,6 +700,7 @@ static void perform(int id)
         copy_row(n);
         break;
     case CLEAR_LOG:
+        selected_seq = expired = 0;
         debug_clear();
         break;
     case CLEAR_MARKS:
@@ -727,9 +738,156 @@ invalid:
                "128 breakpoints.",
                "Breakpoint or address", MB_ICONEXCLAMATION);
 }
+static const int trace_modes[] = {BY_PC, BY_WORD, BY_INSTRUCTION, BY_WRITE, BY_EVENT};
+static const char *validate_trace(const Search *q)
+{
+    Search mapped = *q;
+    mapped.mode = trace_modes[q->mode];
+    return valid_debug_search(&mapped);
+}
+static void choose_row(int n)
+{
+    SendMessage(W(GRID), LB_SETCURSEL, n, 0);
+    if (tab == DRUM)
+        center_drum(n);
+    perform(GRID);
+    SetFocus(W(GRID));
+}
+static void find_grid(int prompt, int reverse, int changed)
+{
+    static const char *const drum_labels[] = {
+        "Word (6 octal digits)", "Mnemonic and optional operand", "Pair (12 octal digits)", NULL};
+    static const char *const trace_labels[] = {"Program counter",
+                                               "Word (6 octal digits)",
+                                               "Mnemonic and optional operand",
+                                               "Write address",
+                                               "Event",
+                                               NULL};
+    static Search drum = {"Find in drum", "&Find",
+                          "F3 next, Shift+F3 previous. Pairs start on even addresses.", drum_labels,
+                          valid_debug_search};
+    static Search trace = {"Find in trace", "&Find",
+                           "Events include tape, print, feed and stop. F3 repeats.", trace_labels,
+                           validate_trace};
+    Search *q = tab == DRUM ? &drum : &trace, mapped;
+    int at;
+    if (tab == RULES)
+        return;
+    if (!changed && (prompt || !*q->value) && !request_search(win, q))
+        return;
+    mapped = *q;
+    if (changed)
+        mapped.mode = BY_CHANGED;
+    else if (tab == TRACE)
+        mapped.mode = trace_modes[q->mode];
+    update_grid();
+    at = debug_find(&mapped, tab == TRACE, selection_index(), reverse);
+    if (at >= 0)
+        choose_row(at);
+    else
+        MessageBox(win, changed ? "No changed words." : "No matching entry.", q->title,
+                   MB_OK | MB_ICONINFORMATION);
+}
+enum { COPY_ADDRESS = 2000, COPY_WORD, COPY_PAIR, COPY_INSTR, LOCATE, LOCATE_WRITE };
+static void grid_menu(LPARAM lp)
+{
+    POINT pt;
+    RECT rect;
+    HMENU menu;
+    int n = selection_index(), id;
+    unsigned address = 0, write = 0, word = 0;
+    char line[384], value[64];
+    if (lp != -1) {
+        pt.x = (short)LOWORD(lp);
+        pt.y = (short)HIWORD(lp);
+        ScreenToClient(W(GRID), &pt);
+        for (n = SendMessage(W(GRID), LB_GETTOPINDEX, 0, 0); (unsigned)n < rows(); n++) {
+            if (SendMessage(W(GRID), LB_GETITEMRECT, n, (LPARAM)&rect) == LB_ERR || rect.top > pt.y)
+                return;
+            if (rect.bottom > pt.y)
+                break;
+        }
+    } else {
+        if (n < 0 || SendMessage(W(GRID), LB_GETITEMRECT, n, (LPARAM)&rect) == LB_ERR)
+            return;
+        pt.x = 16;
+        pt.y = rect.bottom;
+    }
+    if ((unsigned)n >= rows())
+        return;
+    ClientToScreen(W(GRID), &pt);
+    choose_row(n);
+    menu = CreatePopupMenu();
+    if (!menu)
+        return;
+    row_text(n, line);
+    if (tab == DRUM) {
+        word = machine->drum[n];
+        if (!(n & 1))
+            sprintf(value, "%06o%06o", word, machine->drum[n + 1]);
+        AppendMenu(menu, 0, COPY_ADDRESS, "Copy &address");
+        AppendMenu(menu, 0, COPY_WORD, "Copy &word");
+        AppendMenu(menu, n & 1 ? MF_GRAYED : 0, COPY_PAIR, "Copy &pair");
+        AppendMenu(menu, 0, COPY_INSTR, "Copy &instruction");
+        AppendMenu(menu, MF_SEPARATOR, 0, NULL);
+        AppendMenu(menu, 0, TOGGLE, "Toggle &execute breakpoint");
+        AppendMenu(menu, 0, WATCH_RANGE, "Toggle write &breakpoint");
+        AppendMenu(menu, available(RUN) ? 0 : MF_GRAYED, UNTIL, "&Run to here");
+    } else if (tab == TRACE) {
+        Entry *e = history(n);
+        word = e->cmd;
+        address = e->pc;
+        write = e->first;
+        AppendMenu(menu, 0, COPY_INSTR, "Copy &instruction");
+        AppendMenu(menu, 0, COPY_ROW, "Copy &row");
+        AppendMenu(menu, 0, LOCATE, "Locate in &drum");
+        AppendMenu(menu, e->writes ? 0 : MF_GRAYED, LOCATE_WRITE, "Locate first &write");
+    } else {
+        Break *b = dbg->rules.items + n;
+        address = b->first;
+        AppendMenu(menu, 0, SWITCH_RULE, b->enabled ? "&Disable" : "&Enable");
+        AppendMenu(menu, 0, REMOVE_RULE, "&Remove");
+        AppendMenu(menu, 0, LOCATE, "&Locate in drum");
+    }
+    id = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, win, NULL);
+    DestroyMenu(menu);
+    switch (id) {
+    case COPY_ADDRESS:
+        sprintf(value, "%04o", n);
+        break;
+    case COPY_WORD:
+        sprintf(value, "%06o", word);
+        break;
+    case COPY_PAIR:
+        break;
+    case COPY_INSTR:
+        decode(value, word);
+        break;
+    case COPY_ROW:
+        copy_value(win, line);
+        return;
+    case LOCATE:
+    case LOCATE_WRITE:
+        follow = 0;
+        select_tab(DRUM);
+        choose_row(id == LOCATE ? address : write);
+        return;
+    default:
+        if (id)
+            perform(id);
+        return;
+    }
+    copy_value(win, value);
+}
 static LRESULT CALLBACK inspect_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
 {
     switch (msg) {
+    case WM_CONTEXTMENU:
+        if ((HWND)wp == W(GRID)) {
+            grid_menu(lp);
+            return 0;
+        }
+        break;
     case WM_GETMINMAXINFO:
         ((MINMAXINFO *)lp)->ptMinTrackSize.x = 424;
         ((MINMAXINFO *)lp)->ptMinTrackSize.y = 440;
@@ -802,6 +960,7 @@ void debugger(int open)
         button(DRUM, "&Drum");
         button(TRACE, "&Trace");
         button(RULES, "&Breakpoints");
+        button(FIND_GRID, "&Find...");
         button(DETAIL, expanded ? "Less" : "Details");
         make("LISTBOX", "", GRID,
              WS_BORDER | WS_VSCROLL | WS_HSCROLL | WS_TABSTOP | LBS_NOTIFY | LBS_OWNERDRAWFIXED |
@@ -843,6 +1002,20 @@ int debugger_message(MSG *msg)
     if (!win || (msg->hwnd != win && GetParent(msg->hwnd) != win))
         return 0;
     if (msg->message == WM_KEYDOWN) {
+        int ctrl = GetKeyState(VK_CONTROL) < 0, shift = GetKeyState(VK_SHIFT) < 0;
+        int key = msg->wParam;
+        if (tab != RULES && ((ctrl && key == 'F') || key == VK_F3)) {
+            find_grid(key == 'F', shift, 0);
+            return 1;
+        }
+        if (tab == DRUM && ctrl && (key == VK_UP || key == VK_DOWN)) {
+            find_grid(0, key == VK_UP, 1);
+            return 1;
+        }
+        if (msg->hwnd == W(GRID) && ((shift && key == VK_F10) || key == VK_APPS)) {
+            grid_menu(-1);
+            return 1;
+        }
         if (msg->wParam == VK_RETURN && msg->hwnd == W(ADDR)) {
             perform(tab == RULES ? TOGGLE : GO);
             return 1;

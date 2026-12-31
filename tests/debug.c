@@ -171,6 +171,7 @@ static void jobs(void)
         CHECK(dbg->count == old);
     }
 }
+static void searches(void);
 static void history_test(void)
 {
     unsigned i;
@@ -196,6 +197,7 @@ static void history_test(void)
     f = fopen("build/drum.mem", "wb");
     CHECK(f && dump_drum(f));
     fclose(f);
+    searches();
     ev.output = URAL1_PRINT;
     for (i = 0; i < 300; i++) {
         ev.value = i;
@@ -209,6 +211,60 @@ static void history_test(void)
     }
     CHECK(strtoul(buf, NULL, 8) == 299);
     fclose(f);
+}
+static void searches(void)
+{
+    Search q = {0};
+    Entry *e = history(4);
+    e->pc = 0123;
+    e->cmd = 0164204;
+    e->writes = 2;
+    e->first = 03777;
+    e->last = 0;
+    e->output = URAL1_FEED;
+    q.mode = BY_PC;
+    strcpy(q.value, "0123");
+    CHECK(debug_find(&q, 1, 5, 1) == 4);
+    strcpy(q.value, "4000");
+    CHECK(valid_debug_search(&q));
+    q.mode = BY_EVENT;
+    strcpy(q.value, "feed");
+    CHECK(debug_find(&q, 1, 3, 0) == 4);
+    q.mode = BY_WRITE;
+    strcpy(q.value, "0000");
+    CHECK(debug_find(&q, 1, 3, 0) == 4);
+    q.mode = BY_INSTRUCTION;
+    strcpy(q.value, "store 4204");
+    CHECK(debug_find(&q, 1, 3, 0) == 4);
+    strcpy(q.value, "store 8");
+    CHECK(valid_debug_search(&q));
+    memset(m->drum, 0, sizeof m->drum);
+    m->drum[2] = 0164204;
+    m->drum[3] = 0123456;
+    q.mode = BY_PAIR;
+    strcpy(q.value, "164204123456");
+    CHECK(debug_find(&q, 0, 2, 1) == 2);
+    strcpy(q.value, "123456000000");
+    CHECK(debug_find(&q, 0, 2, 0) == -1);
+    q.mode = BY_WORD;
+    strcpy(q.value, "164204");
+    CHECK(debug_find(&q, 0, 2047, 0) == 2);
+    strcpy(q.value, "123");
+    CHECK(valid_debug_search(&q));
+    q.mode = BY_CHANGED;
+    dbg->dirty[4] = 1;
+    CHECK(debug_find(&q, 0, 3, 0) == 4);
+    document_reset("");
+    run.last_ms++;
+    CHECK(!document_dirty());
+    m->drum[4]++;
+    CHECK(document_dirty());
+    m->drum[4]--;
+    CHECK(!document_dirty());
+    dbg->rules.count = 0;
+    document_reset("");
+    CHECK(debug_break(0, 0, 0) && document_dirty());
+    CHECK(debug_break(0, 0, 0) && !document_dirty());
 }
 int main(void)
 {

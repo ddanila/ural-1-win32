@@ -28,18 +28,22 @@ static const struct {
      "Ctrl+S, reopen the recording and load Magnetic playback.",
      MAG_LOCK},
     {"Library and tutorials",
-     "Search by title, ID or source. Available to run filters the 16 bundled programs. Enter runs "
+     "Ctrl+F searches titles, IDs and sources. All words must match. [Run] marks 16 programs. "
+     "Enter runs "
      "a selection. Debug starts paused. Listing opens the source.\r\n\r\nPrograms > Tutorials "
      "guides Addition and Loop. Follow the highlighted controls. Return to console restores your "
      "machine, tapes and paper.",
      STEP},
     {"Program listings",
-     "Previous and Next change pages. Copy takes the current page. Export saves the original UTF-8 "
-     "listing. Follow PC tracks loaded instructions. Select a mapped line to toggle an address "
+     "Ctrl+F searches all pages. F3 repeats, Shift+F3 goes back. Ctrl+G jumps to a source line. "
+     "Ctrl+C copies the selection or page. Export saves the original UTF-8 "
+     "listing.\r\n\r\nManual navigation pauses Follow PC. Select a mapped line to toggle an "
+     "address "
      "breakpoint.",
      CONTROLS + PC},
     {"Debugger and trace",
-     "Ctrl+D opens the debugger. Drum addresses are octal. F9 toggles an execution breakpoint. "
+     "Ctrl+F searches Drum or Trace. F3 repeats, Shift+F3 goes back. Ctrl+Up or Down finds changed "
+     "words. Right-click a row or press Shift+F10. F9 toggles execution stops. "
      "Write accepts a range such as 0204-0205.\r\n\r\nSelect a Trace row to compare registers. "
      "Highlighted digits changed in this instruction. Ticks show which bits changed, high bit "
      "first. Flags use hexadecimal.",
@@ -50,7 +54,8 @@ static const struct {
      "starts or stops the stopwatch, then clears it. The left resets immediately.",
      POWER},
     {"Sessions and recovery",
-     "Stop before saving or opening a session. Use Save As for a restored magnetic tape. If the "
+     "F6 stops. Ctrl+Shift+S saves a session, Ctrl+Shift+O opens one. * marks changes. File > Save "
+     "session as creates a copy. Use Save As for a restored magnetic tape.\r\n\r\nIf the "
      "printer fills, save all paper before tearing off. Esc dismisses an alert. View > Reset "
      "layout brings windows back on screen.",
      STOP_KEY},

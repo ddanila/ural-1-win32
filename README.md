@@ -97,6 +97,7 @@ moment the menu opened, including leading zeroes.
 | F2 | Toggle the magnifier |
 | Ctrl+R | Reset, abandoning any incomplete transfer |
 | Ctrl+O / Ctrl+S | Open punched tape / save magnetic tape |
+| Ctrl+Shift+O / Ctrl+Shift+S | Open / save a session |
 | Ctrl+D | Open the debugger |
 | Ctrl+P | Show printer paper |
 | 0 / 1 | Fit window / actual size at 1800 × 1080 |
@@ -144,8 +145,9 @@ adds a Cancel-first prompt before drum erase, power loss and interrupting
 a transfer. The toolbar and additional prompts start off.
 
 **File → Recent files → Remember files** opts into saving up to six tape
-and session paths in `URAL1.INI`. Files open only when selected. Clear
-history or switch off Remember files to remove the paths on normal exit.
+and session paths in `URAL1.INI`. Files open only when selected. If a file is missing,
+you can remove just that entry. Use **Clear history** or switch off
+**Remember files** to remove the paths on normal exit.
 Anyone with the INI can read those paths. Omit it when
 sharing your copy.
 
@@ -180,6 +182,28 @@ command register can differ from the raw word after modification or indexing.
 
 [![Debugger at a breakpoint](docs/debugger.png)](docs/debugger.png)
 
+### Find a word or instruction
+
+Press **Ctrl+F** in Drum or Trace. **F3** finds the next match and
+**Shift+F3** finds the previous one, wrapping at either end. Each view
+remembers its own search. Searching leaves the machine running if it
+was already running.
+
+* In **Drum**, search for six octal digits, a pair of words such as
+  `164204123456` starting at an even address, or a mnemonic with an
+  optional operand such as `STORE 4204`. **Ctrl+Down** and **Ctrl+Up**
+  move between words marked with a star.
+* In **Trace**, search by PC, instruction word, mnemonic, write address
+  or event. Try `print` after Division. Other events include `feed`,
+  `stop`, `tape`, `punched`, `play`, `record`, `translation`, `execution`,
+  `skip` and `retry`.
+* Right-click a row or press **Shift+F10** with the list focused.
+  [Drum actions](docs/win95-drum-menu.png) include copying individual
+  fields, setting breakpoints and running to the row. From a
+  [trace row](docs/win95-trace-menu.png), jump to the instruction
+  or its first write in Drum. In Breakpoints, toggle or remove a rule
+  or locate its first address.
+
 ### Watch Addition store its result
 
 1. Choose **Programs → Addition** and press Shift+F5. Wait for the halt at
@@ -211,7 +235,7 @@ the instruction with its event. Read the start and duration in milliseconds
 below the grouped registers. F and Flags use the same change markers.
 Switch tabs or resize the window to continue inspecting the selected
 instruction. If the ring overwrites it, selection moves to the oldest
-remaining instruction. Choose **Follow** to return to the newest entry.
+remaining instruction and the footer reports that the selection expired. Choose **Follow** to return to the newest entry.
 The detail area also reports writes, device events and stops. Each register
 group gives S, R, F and hexadecimal flag bits. **Export** saves the retained
 rows. **Record to file** starts a new continuous text log from the next
@@ -233,7 +257,14 @@ Return to console restores the operator's trace and breakpoints.
 
 ## Saving a session
 
-Stop with F6 and choose **File → Save session**. Copy the resulting
+Stop with **F6**. **Ctrl+Shift+S** asks for a filename the first time
+and updates the same file thereafter. Choose **File → Save session as**
+to work in a new copy. **Ctrl+Shift+O** opens a saved session.
+The title shows the filename and a star for changes. When replacing
+or closing a changed, named session you can save, discard or cancel.
+An unnamed console can still close without a session prompt.
+
+To transfer your work, copy the resulting
 `.u1s` file to another machine running this version and choose **File →
 Open session**. The machine returns stopped. F5 continues execution.
 
@@ -243,6 +274,12 @@ save after restoration asks for a destination. Saving a session leaves
 the magnetic recording marked unsaved. Export any trace history you want
 to keep before opening another session. Session files are for the operator
 console. Return from a guided example first.
+
+**Machine → Warn before discarding printer output** starts off.
+Turn it on to get an [export prompt](docs/win95-paper-warning.png)
+before losing unsaved paper, including when restarting or leaving an
+example. Saving all paper as text or saving a session covers the output
+so far. Printing another line makes the roll eligible for a warning again.
 
 ## Guided examples
 
@@ -259,7 +296,10 @@ to finish. The printer shows octal `17`, or 15 in decimal.
 [![Addition tutorial](docs/guide.png)](docs/guide.png)
 
 Open **Programs → Software library** to search 105 cases by title, ID,
-source or variant. Filter by category or check **Available to run** for
+source, category or variant. **Ctrl+F** selects the search text. Every
+word must match, even if the words appear in different fields. **Clear**
+removes the text filter. Returning from a run keeps the selection and
+scroll position. Filter by category or check **Available to run** for
 the 16 programs marked **[Run]**. The other 89 **[Ref]** entries describe research
 runs. Their replay commands belong to the separate research project.
 
@@ -269,7 +309,11 @@ runs. Their replay commands belong to the separate research project.
   for a short calculation or `era-demo` to watch translation and execution.
   F6 pauses, F5 resumes and **Machine** changes speed.
 * **Listing** shows transliterated text. Copy takes the selection or the
-  current page. Export UTF-8 saves the entire original listing.
+  current page. Ctrl+C does the same. Export UTF-8 saves the entire original listing.
+  **Ctrl+F** searches the transliterated source across pages. Use **F3**
+  or **Shift+F3** to repeat. **Ctrl+G** jumps to a source line counting
+  from 1, excluding the page headings. Try [line 250 of square](docs/win95-line.png).
+  Manual navigation pauses **Follow PC**. Check it again to resume.
 * **Verified** means the run matched the recorded C reference. The library
   identifies the three cases where the research models disagree, including
   the runnable `lib-sincos`. Ctrl+P shows the example’s own paper.

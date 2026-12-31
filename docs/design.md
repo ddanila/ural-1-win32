@@ -146,6 +146,22 @@ asks before replacing the console. Restored tape names are informational.
 The normal magnetic Save command requests a new destination. Session
 storage uses the same temporary-file replacement as magnetic saves.
 
+The filename and change marker belong to the operator console.
+After each successful open or save the application takes a comparison
+copy of the machine, switches, media identities, debugger rules and
+paper revision. It ignores window placement, running stopwatch display
+updates and frame timing. The copy never owns or reads tape buffers.
+Recording advances the CPU state. Each roll keeps its own last preserved
+revision for the optional `WarnPaper` preference. These fields live
+outside the U1S stream.
+
+Listing navigation uses the same page boundaries and transliteration
+as the viewer. Source line numbering omits the three display headings.
+Drum and Trace searches compare machine fields directly. Trace selection
+uses the sequence number, so it remains on the same instruction as the
+ring advances. Once overwritten, the selection follows the oldest
+remaining row until the operator selects another or resumes following.
+
 ## Presentation review
 
 The [console details](gallery.md) follow the 1961 foldouts II.7 and II.8.
@@ -246,7 +262,7 @@ following. No animation offsets enter text exports or saved sessions.
 ## Verification
 
 Run `make check` from the repository root. The Watcom executable is a
-539,136-byte i386 Windows GUI program with subsystem version 4.0.
+551,936-byte i386 Windows GUI program with subsystem version 4.0.
 The audit checks all six icon sets in the executable at 16 and 32 pixels and both 4 and 8 bits per pixel.
 The audit of 175 imports covers KERNEL32, USER32, GDI32 and COMDLG32. The
 object checks cover the CPU, session, storage, printer, sound, renderer and
@@ -259,6 +275,8 @@ window code. A physical 386 without an FPU remains untested.
 | Wine 10 at 640 × 480, 800 × 600, [1024 × 768](console.png), 1280 × 960 and [1920 × 1080](desk.png) | Zoom, scrolling, F1, About, maximize, drag resize at widths of 1024 and above, division, stepping, printer, tape drives, library search, listing pagination, Era demo, guided Addition and exit passed |
 | Watcom example tests | 16 jobs, two tutorials, 16 byte-exact UTF-8 exports, injected failures and 24 session restores with unsaved tape and 300 lines of paper passed |
 | Watcom debugger and sessions | Decode, breakpoints, all 16 jobs with pauses, overlay mappings, 4,101-row recording, wraparound, failed recording, damaged files, paper and mid-transfer and division restores passed |
+| Watcom search checks | Forward and reverse matches after ring wrap, write ranges, octal pairs, operands, changes, multiword filters and source navigation |
+| Wine navigation at 1024 × 768 | Save, update, canceled exit, reopen, invalid and unsupported sessions, library filter, listing jump and search, debugger search, keyboard breakpoint toggle and paper warning |
 | Wine debugger at all five resolutions | Debug example, pause at 0020, step to 0021 with listing follow, trace, rules and verified completion passed |
 | Wine printer and entry | Valid and rejected octal pastes, selection across four pages, search in both directions during output, wraparound, missing text, unread count and invalid page handling |
 | Wine at 120 dpi | Operator and Research at 1280 × 960. A test build also exercised alternate system colors for Help, About, Getting Started, the library and listing, the debugger and printer prompts |
@@ -274,6 +292,8 @@ window code. A physical 386 without an FPU remains untested.
 | Wine instrumented renderer | 32 resize and repaint cycles including four minimize and restore pairs, zero failed GDI releases and zero tracked objects left |
 | Windows 95 4.00.950, English at 640 × 480, 16 colors | Division, [perforation](win95.png), search, locate, toolbar, trace, canceled power-off and exit |
 | Windows 95 at 1024 × 768 | [Division and printer](win95-print.png), [tape progress](win95-transfer.png), canceled reset during transfer, [trace at 0016](win95-trace.png), magnetic recording, save, reopen, playback at 0030, search, locate, toolbar and exit |
+| Windows 95 at 640 × 480 | Saved a session, stepped, saved again, canceled exit and reopened at 1345. Canceled the [paper warning](win95-paper-warning.png), then exported Division and verified `320000000000` on disk |
+| Windows 95 at 1024 × 768 | [Jumped to line 250](win95-line.png), found text, searched Drum, toggled a breakpoint and located PC 0013 from the [trace menu](win95-trace-menu.png) |
 | [Windows 95 library](win95-era.png) | Search, page two of square, both tutorials, lib-sqrt, era-demo, production, Return to console and exit passed |
 | [Windows 95 debugger](win95-trace.png) | Division trace with before and after values. Saved Addition at 0022, stepped, restored and resumed to 0026. Stopped the Era translator at 0020, followed two steps in the listing and resumed to Verified |
 

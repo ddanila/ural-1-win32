@@ -278,21 +278,101 @@ int snapshot_write(FILE *f)
 {
     return !example.active && run.cpu.stop && transfer_state(f, 0, &run, dbg);
 }
-int snapshot_load(FILE *f, int prompt)
+/* Keep a comparison baseline only. Tape pointers identify mounts and are
+   never dereferenced here. Tape writes also advance the CPU. */
+static char document[MAX_PATH];
+static Session baseline;
+static Rules baseline_rules;
+static unsigned baseline_paper;
+static int baseline_target, baseline_skip;
+int document_dirty(void)
+{
+    return !example.active &&
+           (paper_revision() != baseline_paper || run.speed != baseline.speed ||
+            run.watch != baseline.watch || run.held != baseline.held ||
+            run.power != baseline.power || run.erase != baseline.erase ||
+            run.changed != baseline.changed ||
+            memcmp(run.panel.key, baseline.panel.key, sizeof run.panel.key) ||
+            memcmp(run.panel.selector, baseline.panel.selector, sizeof run.panel.selector) ||
+            strcmp(run.name[0], baseline.name[0]) || strcmp(run.name[1], baseline.name[1]) ||
+            dbg->target != baseline_target || dbg->skip != baseline_skip ||
+            dbg->rules.count != baseline_rules.count ||
+            memcmp(dbg->rules.items, baseline_rules.items, dbg->rules.count * sizeof(Break)) ||
+            memcmp(&run.cpu, &baseline.cpu, sizeof run.cpu));
+}
+void document_title(void)
+{
+    char text[MAX_PATH + 32], old[MAX_PATH + 32];
+    const char *name = strrchr(document, '\\');
+    if (!desk_window || example.active)
+        return;
+    sprintf(text, "Ural-1%s%s%s", *document ? " - " : "", name ? name + 1 : document,
+            document_dirty() ? " *" : "");
+    GetWindowText(desk_window, old, sizeof old);
+    if (strcmp(text, old))
+        SetWindowText(desk_window, text);
+}
+void document_reset(const char *path)
+{
+    if (path != document)
+        lstrcpyn(document, path, sizeof document);
+    baseline = run;
+    baseline_rules = dbg->rules;
+    baseline_target = dbg->target;
+    baseline_skip = dbg->skip;
+    baseline_paper = paper_revision();
+    paper_preserved();
+    document_title();
+}
+static int save_document(const char *path)
+{
+    if (!save_file(desk_window, path, snapshot_write))
+        return 0;
+    document_reset(path);
+    remember(3, document);
+    message("Session saved.");
+    return 1;
+}
+int document_leave(void)
+{
+    if (*document && document_dirty()) {
+        char question[MAX_PATH + 120];
+        int answer;
+        sprintf(question,
+                "Save changes to %s?\nNo discards session changes. Cancel returns to the console.",
+                document);
+        answer = MessageBox(desk_window, question, "Save session",
+                            MB_YESNOCANCEL | MB_DEFBUTTON3 | MB_ICONQUESTION);
+        if (answer == IDCANCEL || (answer == IDYES && !save_document(document)) ||
+            (answer != IDYES && answer != IDNO))
+            return 0;
+    }
+    return paper_confirm();
+}
+static int load_document(FILE *f, int prompt, const char *path)
 {
     Session *s;
     Debug *d;
     int ok = 0;
-    if (example.active || !run.cpu.stop)
+    if (example.active || !run.cpu.stop) {
+        if (path)
+            fclose(f);
         return 0;
+    }
     s = calloc(1, sizeof *s);
     d = calloc(1, sizeof *d);
     if (!s || !d) {
+        if (path)
+            fclose(f);
         free(s);
         free(d);
         return 0;
     }
-    if (transfer_state(f, 1, s, d)) {
+    ok = transfer_state(f, 1, s, d);
+    if (path)
+        fclose(f);
+    if (ok) {
+        int same = path && !lstrcmpi(path, document) && document_dirty();
         if (prompt &&
             (MessageBox(desk_window,
                         "Replace the console and its paper? This closes any trace recording.",
@@ -301,7 +381,7 @@ int snapshot_load(FILE *f, int prompt)
               MessageBox(desk_window,
                          "Discard the unfinished recording? Choose No to return and finish it.",
                          "Open session", MB_YESNO | MB_DEFBUTTON2) != IDYES) ||
-             !safe_to_close()))
+             !document_leave() || (same && !document_dirty()) || !safe_to_close()))
             ok = -1;
         else {
             DWORD now = GetTickCount(), delta = now - s->last_ms;
@@ -334,10 +414,13 @@ int snapshot_load(FILE *f, int prompt)
     free(s);
     return ok;
 }
+int snapshot_load(FILE *f, int prompt) { return load_document(f, prompt, NULL); }
 void snapshot_dialog(int save, const char *file)
 {
-    char path[MAX_PATH] = "";
+    char path[MAX_PATH] = "", reason[MAX_PATH + 160];
     FILE *f;
+    unsigned version;
+    char tag[4];
     int ok;
     if (example.active || !run.cpu.stop) {
         message("Stop the operator console first.");
@@ -345,25 +428,36 @@ void snapshot_dialog(int save, const char *file)
     }
     if (file)
         lstrcpyn(path, file, MAX_PATH);
+    else if (save == 1 && *document)
+        strcpy(path, document);
     else if (!choose_file(desk_window, path, 3, save))
         return;
     if (save) {
-        if (save_file(desk_window, path, snapshot_write)) {
-            remember(3, path);
-            message("Session saved.");
-        }
+        save_document(path);
         return;
     }
     f = fopen(path, "rb");
-    ok = f ? snapshot_load(f, 1) : 0;
-    if (f)
+    if (!f) {
+        sprintf(reason, "Cannot open %s. Check the path, drive and read permissions.", path);
+    } else if (fread(tag, 1, 4, f) != 4 || memcmp(tag, "U1S", 4) || fread(&version, 4, 1, f) != 1) {
         fclose(f);
-    if (!ok)
-        MessageBox(desk_window,
-                   "Unable to load session. Check version, file integrity, memory and disk space.",
-                   "Ural-1", MB_ICONEXCLAMATION);
-    if (ok == 1)
-        remember(3, path);
-    if (ok == 1)
-        message("Restored. Use Save As for the restored magnetic tape.");
+        strcpy(reason, "Missing or damaged U1S session header. Choose a valid session file.");
+    } else if (version != 1) {
+        fclose(f);
+        sprintf(reason, "Session version %u is unsupported. This application reads U1S version 1.",
+                version);
+    } else {
+        rewind(f);
+        ok = load_document(f, 1, path);
+        if (ok == 1) {
+            document_reset(path);
+            remember(3, path);
+            message("Restored. Use Save As for the restored magnetic tape.");
+        }
+        if (ok)
+            return;
+        strcpy(reason, "Session data could not be validated. Check file integrity, memory and "
+                       "temporary disk space.");
+    }
+    MessageBox(desk_window, reason, "Open session", MB_ICONEXCLAMATION);
 }

@@ -6,6 +6,15 @@
 #include <string.h>
 #include <stdlib.h>
 
+typedef struct Search {
+    const char *title, *label, *hint;
+    const char *const *choices;
+    const char *(*validate)(const struct Search *);
+    int mode, jump;
+    char value[96];
+} Search;
+int request_search(HWND owner, Search *request);
+
 enum Speed { REAL_TIME, SLOW, FAST };
 enum Action {
     FIT = 401,
