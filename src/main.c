@@ -1,4 +1,4 @@
-#include "library.h"
+#include "debug.h"
 HWND desk_window;
 static ConsoleState shown;
 static int zoom, page[2], offset[2], extent[2], dirty = 1;
@@ -236,6 +236,9 @@ static void menus(HWND w)
         CheckMenuItem(menu, i, MF_BYCOMMAND | (i == REAL_MODE + (int)run.speed ? MF_CHECKED : 0));
 #define CHECK(id, flag) CheckMenuItem(menu, id, MF_BYCOMMAND | ((flag) ? MF_CHECKED : 0))
     CHECK(STATUS, status);
+    for (i = OPEN_STATE; i <= SAVE_STATE; i++)
+        EnableMenuItem(menu, i,
+                       MF_BYCOMMAND | (!example.active && run.cpu.stop ? MF_ENABLED : MF_GRAYED));
     CHECK(SPLIT, run.cpu.split);
     CHECK(PR_DEC, run.cpu.printer_decimal);
     CHECK(PUNCH_OUTPUT, run.cpu.perforate);
@@ -262,6 +265,7 @@ static void display(HWND w, DWORD now)
     drives_view(0);
     print_view(0);
     library_update();
+    debugger(0);
     InvalidateRect(w, NULL, FALSE);
 }
 static void command(HWND w, int id)
@@ -270,6 +274,15 @@ static void command(HWND w, int id)
     run.note[0] = 0;
     hover = lens = -1;
     switch (id) {
+    case DEBUGGER:
+        debugger(1);
+        break;
+    case OPEN_STATE:
+    case SAVE_STATE:
+        suspended++;
+        snapshot_dialog(id == SAVE_STATE);
+        suspended--;
+        break;
     case LIBRARY:
     case LESSONS:
     case LESSON2:
@@ -322,6 +335,7 @@ static void command(HWND w, int id)
         break;
     case HELP:
         MessageBox(w,
+                   "Ctrl+D  Debugger and trace. Save sessions from File while stopped.\n"
                    "Programs > Software library runs examples. Tutorials guide each step.\n"
                    "Shift+F5  Load the mounted punched tape. Division prints 320000000000.\n"
                    "F5  Run     F6  Stop     F7  Step     F8  One tact     Ctrl+R  Reset\n"
@@ -353,6 +367,8 @@ static int shortcut(WPARAM key)
 {
     if (GetKeyState(VK_CONTROL) < 0) {
         switch (key) {
+        case 'D':
+            return DEBUGGER;
         case 'O':
             return OPEN_P;
         case 'S':
@@ -522,6 +538,7 @@ static LRESULT CALLBACK window_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
             end_example(GetTickCount());
         KillTimer(w, 1);
         release();
+        debug_close();
         tools_close();
         PostQuitMessage(0);
         return 0;
@@ -549,6 +566,9 @@ static HMENU menu_bar(void)
     ITEM(EJECT_M, "Eject magnetic tape");
     ITEM(SAVE_M, "&Save magnetic tape\tCtrl+S");
     ITEM(SAVE_AS_M, "Save &as...");
+    SEP;
+    ITEM(OPEN_STATE, "Open sess&ion...");
+    ITEM(SAVE_STATE, "Save session as (&U1S)...");
     SEP;
     ITEM(EXIT_APP, "E&xit");
     MENU("&Machine");
@@ -587,6 +607,7 @@ static HMENU menu_bar(void)
     }
     MENU("&View");
     ITEM(PAPER, "&Printer\tCtrl+P");
+    ITEM(DEBUGGER, "&Debugger...\tCtrl+D");
     ITEM(DRIVES, "&Tape drives");
     ITEM(STATUS, "&Status bar");
     SEP;
@@ -631,7 +652,13 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPSTR args, int show)
             command(w, shortcut(msg.wParam));
             continue;
         }
-        if (library_message(&msg) || drive_message(&msg))
+        if (msg.message == WM_KEYDOWN && msg.hwnd != w && GetKeyState(VK_CONTROL) < 0 &&
+            (msg.wParam == 'D' || msg.wParam == 'S' || msg.wParam == 'O' || msg.wParam == 'R' ||
+             msg.wParam == 'P')) {
+            command(w, shortcut(msg.wParam));
+            continue;
+        }
+        if (debugger_message(&msg) || library_message(&msg) || drive_message(&msg))
             continue;
         TranslateMessage(&msg);
         DispatchMessage(&msg);

@@ -1,4 +1,4 @@
-#include "library.h"
+#include "debug.h"
 #include <ctype.h>
 
 /* All three views are reused. The browser never takes ownership of a session. */
@@ -15,11 +15,17 @@ enum {
     PREV,
     NEXT,
     PRIMARY,
+    DEBUG_PLAY,
+    LINK_PC,
+    LINE_BREAK,
     SECONDARY
 };
 static HWND browser, query, category, live, index_box, details, play, listing, summary;
+static HWND debug_play, link_pc, line_break;
+static int linked, last_line, page_base;
 static HWND reader, editor, prev_page, next_page, position;
-static HWND guide, heading, body, primary, secondary, restart, cancel_job, return_key, paper_button, more;
+static HWND guide, heading, body, primary, secondary, restart, cancel_job, return_key, paper_button,
+    more;
 static int selected = -1, view_id, shown_page, pages;
 static const char *starts[64];
 static const char *categories[] = {"Standard routines", "PFK relocation", "Ural-Era translator",
@@ -105,6 +111,7 @@ static void selection(void)
     enabled(listing, selected >= 0 && catalog[selected].bundle);
     enabled(play, selected >= 0 && catalog[selected].bundle && run.cpu.stop && !run.cpu.device &&
                       !run.erase);
+    enabled(debug_play, IsWindowEnabled(play));
     if (selected < 0) {
         SetWindowText(details, "No matching program.");
         return;
@@ -170,7 +177,8 @@ static void resize_browser(int w, int h)
     put(live, w - 168, 12, 160, 24);
     put(index_box, 12, 46, split - 14, h - 96);
     put(details, split + 6, 46, w - split - 18, h - 96);
-    put(summary, 12, h - 37, w - 268, 28);
+    put(summary, 12, h - 37, w - 375, 28);
+    put(debug_play, w - 363, h - 39, 105, 28);
     put(listing, w - 252, h - 39, 110, 28);
     put(play, w - 134, h - 39, 122, 28);
 }
@@ -201,6 +209,7 @@ static void open_browser(void)
         SendMessage(details, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELPARAM(6, 6));
         summary = label_box(browser, "");
         listing = button_box(browser, "&Listing...", LISTING);
+        debug_play = button_box(browser, "&Debug", DEBUG_PLAY);
         play = button_box(browser, "&Run example", PLAY);
         GetClientRect(browser, &r);
         resize_browser(r.right, r.bottom);
@@ -221,12 +230,29 @@ static const char *roman(unsigned index)
                                   "Ts", "Ch", "Sh", "Shch", "\"", "Y", "'",  "E", "Yu", "Ya"};
     return names[index & 31];
 }
+static const char *source_text(int id)
+{
+    return id == WORKS ? translator_text : catalog[id].bundle->listing;
+}
 static void read_listing(void)
 {
-    const Bundle *b = catalog[view_id].bundle;
+    const Bundle *b = view_id == WORKS ? NULL : catalog[view_id].bundle;
     const char *p = starts[shown_page], *end = starts[shown_page + 1];
     char text[24000], caption[120], *at = text;
-    at += sprintf(at, "Input  %s\r\nExpected  %s\r\n\r\n", b->inputs, b->expected);
+    last_line = 0;
+    page_base = 1;
+    {
+        const char *q = source_text(view_id);
+        while (q < p)
+            if (*q++ == '\n')
+                page_base++;
+    }
+    if (!b)
+        at += sprintf(at, "Era translator\r\nAddress and word in octal\r\n\r\n");
+    else
+        at += sprintf(
+            at, "Input  %s\r\nExpected  %s\r\n%s\r\n", b->inputs, b->expected,
+            catalog[view_id].category == 0 ? "Direct listing at 1200. Magnetic run at 0600." : "");
     while (p < end) {
         unsigned c = (unsigned char)*p++;
         if (c < 128) {
@@ -244,20 +270,23 @@ static void read_listing(void)
     }
     *at = 0;
     SetWindowText(editor, text);
-    sprintf(caption, "%s    |    Page %d of %d", catalog[view_id].id, shown_page + 1, pages);
+    sprintf(caption, "%s    |    Page %d of %d",
+            view_id == WORKS ? "translator" : catalog[view_id].id, shown_page + 1, pages);
     SetWindowText(position, caption);
     enabled(prev_page, shown_page > 0);
     enabled(next_page, shown_page + 1 < pages);
 }
 static int export_listing(FILE *out)
 {
-    const char *s = catalog[view_id].bundle->listing;
+    const char *s = source_text(view_id);
     return fwrite(s, 1, strlen(s), out) == strlen(s);
 }
 static HWND copy_button, save_button;
 static void resize_reader(int w, int h)
 {
-    put(editor, 8, 8, w - 16, h - 55);
+    put(link_pc, 8, 5, 120, 24);
+    put(line_break, 134, 5, 154, 24);
+    put(editor, 8, 34, w - 16, h - 81);
     put(position, 10, h - 34, w - 370, 24);
     put(prev_page, w - 356, h - 39, 72, 29);
     put(next_page, w - 278, h - 39, 64, 29);
@@ -268,7 +297,7 @@ static void open_listing(int id)
 {
     const char *p;
     RECT r;
-    if (id < 0 || id >= WORKS || !catalog[id].bundle)
+    if (id < 0 || id > WORKS || (id < WORKS && !catalog[id].bundle))
         return;
     if (!reader) {
         reader = view("Listing - transliterated", 820, 560);
@@ -279,6 +308,8 @@ static void open_listing(int id)
                            WS_VSCROLL | WS_TABSTOP | ES_NOHIDESEL,
                        0);
         SendMessage(editor, WM_SETFONT, (WPARAM)GetStockObject(ANSI_FIXED_FONT), TRUE);
+        link_pc = child(reader, "BUTTON", "&Follow PC", BS_AUTOCHECKBOX | WS_TABSTOP, LINK_PC);
+        line_break = button_box(reader, "Toggle &breakpoint", LINE_BREAK);
         position = label_box(reader, "");
         prev_page = button_box(reader, "&Previous", PREV);
         next_page = button_box(reader, "&Next", NEXT);
@@ -287,9 +318,14 @@ static void open_listing(int id)
         GetClientRect(reader, &r);
         resize_reader(r.right, r.bottom);
     }
+    linked = 0;
+    SendMessage(link_pc, BM_SETCHECK, 0, 0);
+    enabled(link_pc, example.active);
+    enabled(line_break, example.active);
+    SetWindowText(reader, "Listing - transliterated");
     view_id = id;
     pages = shown_page = 0;
-    p = catalog[id].bundle->listing;
+    p = source_text(id);
     while (*p) {
         const char *start = p;
         starts[pages++] = p;
@@ -305,6 +341,76 @@ static void open_listing(int id)
     SetFocus(editor);
 }
 
+static void follow_line(void)
+{
+    int id = example.translating ? WORKS : example.id;
+    int pc = dbg->current.tacts ? dbg->current.pc : run.cpu.pc;
+    int line = map_line(id, pc), page = 0, offset;
+    const char *p;
+    char label[144];
+    if (id != view_id) {
+        open_listing(id);
+        linked = 1;
+        SendMessage(link_pc, BM_SETCHECK, 1, 0);
+    }
+    if (line == last_line)
+        return;
+    last_line = line;
+    if (line < 0) {
+        change(reader,
+               line == -2 ? "Listing - ambiguous address" : "Listing - no matching loaded word");
+        SendMessage(editor, EM_SETSEL, 0, 0);
+        return;
+    }
+    p = source_text(id);
+    for (offset = 1; offset < line; offset++)
+        p = strchr(p, '\n') + 1;
+    while (page + 1 < pages && p >= starts[page + 1])
+        page++;
+    if (page != shown_page) {
+        shown_page = page;
+        read_listing();
+        last_line = line;
+    }
+    sprintf(label, "Listing - PC %04o   Loaded %06o   Line %d%s", pc, run.cpu.drum[pc], line,
+            id < WORKS && catalog[id].category == 0 ? "   (relocated)" : "");
+    change(reader, label);
+    offset = SendMessage(editor, EM_LINEINDEX, line - page_base + 3, 0);
+    if (offset >= 0) {
+        SendMessage(editor, EM_SETSEL, offset,
+                    offset + SendMessage(editor, EM_LINELENGTH, offset, 0));
+        SendMessage(editor, EM_SCROLLCARET, 0, 0);
+    }
+}
+void debug_listing(void)
+{
+    if (!example.active || example.id >= WORKS)
+        return;
+    open_listing(example.translating ? WORKS : example.id);
+    if (!reader)
+        return;
+    linked = 1;
+    SendMessage(link_pc, BM_SETCHECK, 1, 0);
+    follow_line();
+}
+static void toggle_line(void)
+{
+    const Mapping *p;
+    int line = page_base + SendMessage(editor, EM_LINEFROMCHAR, -1, 0) - 3;
+    char text[100];
+    for (p = maps[view_id]; p && p->line; p++)
+        if ((int)p->line == line) {
+            if (!debug_break(p->addr, p->addr, 0))
+                break;
+            sprintf(text, "Listing - Execute breakpoint %s at %04o",
+                    debug_match(p->addr, 0) ? "on" : "off", p->addr);
+            SetWindowText(reader, text);
+            debugger(0);
+            return;
+        }
+    MessageBox(reader, "Select a mapped instruction. Up to 128 breakpoints can be active.",
+               "Listing", MB_OK);
+}
 static int suggested(void)
 {
     if (!example.started)
@@ -514,9 +620,12 @@ void library_update(void)
 {
     if (browser && IsWindowVisible(browser)) {
         enabled(play, selected >= 0 && catalog[selected].bundle && can_enter());
+        enabled(debug_play, IsWindowEnabled(play));
         change(summary, can_enter() ? "Search titles, IDs or sources.   >  Runnable"
                                     : "Stop and finish the transfer first.");
     }
+    if (example.active && linked && reader && IsWindowVisible(reader))
+        follow_line();
     if (example.active && guide)
         refresh_guide();
 }
@@ -580,12 +689,31 @@ static LRESULT CALLBACK view_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
                 filter();
             else if (id == INDEX && HIWORD(wp) == LBN_SELCHANGE)
                 selection();
-            else if (id == LISTING)
+            else if (id == DEBUG_PLAY && IsWindowEnabled(play)) {
+                start(selected);
+                if (example.active) {
+                    action(STOP_KEY, GetTickCount());
+                    library_update();
+                    debugger(1);
+                }
+            } else if (id == LISTING)
                 open_listing(selected);
             else if ((id == PLAY || id == IDOK || (id == INDEX && HIWORD(wp) == LBN_DBLCLK)) &&
                      IsWindowEnabled(play))
                 start(selected);
         } else if (w == reader) {
+            if (id == LINE_BREAK)
+                toggle_line();
+            if (id == LINK_PC || id == PREV || id == NEXT) {
+                linked = id == LINK_PC && SendMessage(link_pc, BM_GETCHECK, 0, 0);
+                if (linked) {
+                    last_line = 0;
+                    follow_line();
+                } else {
+                    SendMessage(link_pc, BM_SETCHECK, 0, 0);
+                    SetWindowText(reader, "Listing - transliterated");
+                }
+            }
             if (id == PREV && shown_page > 0) {
                 shown_page--;
                 read_listing();
@@ -602,14 +730,14 @@ static LRESULT CALLBACK view_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
             }
             if (id == EXPORT) {
                 char name[MAX_PATH];
-                sprintf(name, "%s.txt", catalog[view_id].id);
+                sprintf(name, "%s.txt", view_id == WORKS ? "translator" : catalog[view_id].id);
                 if (choose_file(reader, name, 2, 1))
                     save_file(reader, name, export_listing);
             }
         } else if (w == guide) {
             if (id == LISTING) {
                 if (example.id < WORKS)
-                    open_listing(example.id);
+                    debug_listing();
                 else
                     start(example.id == ADD_LESSON ? LOOP_LESSON : ADD_LESSON);
             } else {

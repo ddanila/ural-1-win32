@@ -41,3 +41,8 @@ for row in json.loads(Path("software/index.json").read_bytes()):
         job = json.loads(Path(f"software/{name}.json").read_bytes())
         assert Path(f"build/export-{name}.txt").read_bytes() == job["listing"].encode("utf-8")
 print("16 original UTF-8 listings exported byte for byte")
+lines = Path("build/log.txt").read_text().splitlines()
+assert [int(line.split()[0]) for line in lines] == list(range(1, 4102))
+drum = Path("build/drum.mem").read_text().splitlines()
+assert drum[0].startswith("entry ") and len(drum) == 2049
+assert [int(line.split()[0], 8) for line in drum[1:]] == list(range(2048))

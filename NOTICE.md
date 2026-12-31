@@ -52,3 +52,13 @@ and media containing them are **outside the MIT license**, including
 corrected editions, embedded copies and exports. The [scan catalogue](https://github.com/ddanila/ural-1/blob/1bc6b44/library/catalogue.csv)
 identifies the sources. Эра and the Chapter VII programs are algorithmic
 reconstructions with modern datasets.
+
+## Debugger
+
+English opcode names, descriptions and operand types come from the
+[Ural-1 instruction reference](https://github.com/ddanila/ural-1/blob/1bc6b44/isa/instructions.json)
+by LLM and Danila Sukharev, 2026, MIT. Its source fields identify the book
+references. The address mappings and shared Era translator listing derive
+from the same [research revision](https://github.com/ddanila/ural-1/tree/1bc6b44/tools).
+The exclusions for printed listings and media apply to debugger exports
+and saved sessions as well.

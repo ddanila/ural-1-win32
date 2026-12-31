@@ -46,6 +46,7 @@ typedef struct {
     struct ural1_lamps exposure;
     ConsoleState panel;
     enum Speed speed;
+    int detached;
     int power, watch, erase, changed, flash, failed;
     DWORD warm_start, watch_start, held, erase_start, flash_start;
     DWORD last_ms, slow_ms, notice_ms;

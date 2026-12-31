@@ -21,6 +21,61 @@ def read(name):
     return json.loads((ROOT / name).read_bytes())
 
 
+def debug_data():
+    # Use the pinned assembler only during explicit import. Ship the derived
+    # address/line data so a normal build never needs the research checkout.
+    import re
+    sys.path.insert(0, str(Path("../ural-1/tools").resolve()))
+    import ural
+    result = {"ops": [op["en"] for op in ural.ISA], "maps": {}}
+    result["details"] = [f'{op["operand"]} | {op["description"]}'.replace("ω", "omega")
+                         for op in ural.ISA]
+    for row in read("index.json"):
+        if not row["live"]:
+            continue
+        key = row["id"]
+        folder = Path("../ural-1/build/workloads") / key
+        source = read(key + ".json")["listing"]
+        if source.startswith(".entry"):
+            lines = []
+            ural.assemble(source, lines)
+            addresses = iter(lines)
+            for n, line in enumerate(source.splitlines(), 1):
+                code = line.partition("#")[0].split(":")[-1].strip()
+                if not code or code.startswith((".entry", ".org")):
+                    continue
+                for _ in range(2 if code.startswith(".word") else 1):
+                    pc, word = next(addresses).split()[:2]
+                    result["maps"].setdefault(key, []).append([int(pc, 8), n, 0, int(word, 8)])
+            assert next(addresses, None) is None
+            if key.startswith("lib-"):
+                # Listings describe the direct run. The magnetic run adds
+                # the loader at 0020 and relocates the routine to 0600.
+                import standard
+                name = key[4:]
+                _, image, _ = standard.job(name, 0, base=0o600, magnetic=True)
+                _, body, _ = standard.job(name, 0, base=0o600)
+                for item in result["maps"][key]:
+                    pc = item[0]
+                    if pc >= 0o1200:
+                        item[0] = pc - 0o1200 + 0o600
+                        item[3] = body[item[0]]
+                    elif 0o20 <= pc <= 0o25:
+                        item[0] = pc + 0o13
+                        item[3] = image[item[0]]
+        else:
+            manifest = folder / "manifest.json"
+            modules = json.loads(manifest.read_bytes())["modules"] if manifest.exists() else {}
+            for n, line in enumerate(source.splitlines(), 1):
+                module, pc, word = re.match(r"^(?:(\S+)\s+)?([0-7]{4}) ([0-7]{6})\b", line).groups()
+                zone = modules[module]["zones"][0] if module else 0
+                result["maps"].setdefault(key, []).append([int(pc, 8), n, zone, int(word, 8)])
+        if key.startswith("era-"):
+            text = (folder / "translator.lst").read_text()
+            assert result.setdefault("translator", text) == text
+    (ROOT / "debug.json").write_text(json.dumps(result, separators=(",", ":")) + "\n")
+
+
 def import_files():
     # Keep expected results independent of the executable under test.
     def original(name):
@@ -55,6 +110,7 @@ def import_files():
             refs[key]["recording"] = tape.decode("ascii")
         (ROOT / name).write_bytes(data)
     (ROOT / "references.json").write_text(json.dumps(refs, indent=2) + "\n")
+    debug_data()
     (ROOT / "SHA256SUMS").write_text("".join(
         f"{sha(p.read_bytes())}  {p.name}\n" for p in sorted(ROOT.glob("*.json"))))
 
@@ -114,7 +170,28 @@ def emit(out):
     refs = read("references.json")
     if len(rows) != 105 or len(refs) != 16 or len({r["id"] for r in rows}) != 105:
         raise ValueError("Unexpected catalogue")
-    print('#include "../src/library.h"', file=out)
+    print('#include "../src/debug.h"', file=out)
+    debug = read("debug.json")
+    print("const char *const operations[32]={" + ",".join(map(quote, debug["ops"])) + "};", file=out)
+    print("const char *const descriptions[32]={" + ",".join(map(quote, debug["details"])) + "};", file=out)
+    text = debug["translator"]
+    array("translator", text.encode("ascii"))
+    print("const char *translator_text=(const char*)translator;", file=out)
+    maps = []
+    for i, key in enumerate([r["id"] for r in rows] + ["translator"]):
+        data = debug["maps"].get(key)
+        if key == "translator":
+            data = [[int(line[:4], 8), n, 0, int(line[5:11], 8)]
+                    for n, line in enumerate(text.splitlines(), 1)]
+        if not data:
+            maps.append("NULL")
+            continue
+        maps.append(f"map{i}")
+        print(f"static const Mapping map{i}[]={{", file=out)
+        for pc, line, zone, word in data:
+            print(f"{{{pc},{line},{zone},{word}}},", file=out)
+        print("{0,0,0,0}};", file=out)
+    print("const Mapping *const maps[WORKS+1]={" + ",".join(maps) + "};", file=out)
     records = []
     letters = set()
     for i, row in enumerate(rows):

@@ -1,4 +1,4 @@
-#include "library.h"
+#include "debug.h"
 Session run;
 static struct ural1 *const m = &run.cpu;
 static ConsoleState *const p = &run.panel;
@@ -22,6 +22,8 @@ const char *reason(void)
         "Running",    "Halt",         "Overflow",       "Unsupported instruction or range",
         "Stopped",    "Address stop", "Tape interlock", "Write protected",
         "Media error"};
+    if (*dbg->hit && m->stop == URAL1_PAUSED && run.power == 4 && !run.failed)
+        return dbg->hit;
     if (run.power < 4)
         return run.power == 2 ? "Heating" : run.power == 3 ? "Bias ready" : "Power off";
     if (run.failed)
@@ -49,8 +51,10 @@ static void power(int level, DWORD now)
     if (level < 4) {
         ural1_pause(m);
         cancel_erase();
-    } else if (old < 4)
+    } else if (old < 4) {
         ural1_reset(m);
+        debug_reset();
+    }
     if (level == 2 && old != 2)
         run.warm_start = now;
     rebase(now);
@@ -68,6 +72,7 @@ void fresh(void)
     p->selector[1] = 0;
     ural1_reset(m);
     power(4, GetTickCount());
+    debug_reset();
 }
 static uint64_t entry(int number)
 {
@@ -152,13 +157,20 @@ static const char *blocked(int id)
     return NULL;
 }
 int available(int id) { return !blocked(id); }
-/* Keep native instruction stepping while counting every verification tact. */
-static int one_tact(DWORD now, struct ural1_lamps *lamps)
+/* Deliver the real machine stop to the verifier before applying a watchpoint. */
+static int one_tact(DWORD now, struct ural1_lamps *lamps, int stepping)
 {
-    struct ural1_event e = ural1_tact_lamps(m, NULL, lamps);
+    struct ural1_event e;
+    debug_before(stepping);
+    if (m->stop)
+        return 0;
+    e = ural1_tact_lamps(m, NULL, lamps);
+    debug_after(&e);
     consume(e, now);
     if (example.active)
         example_tick(&e, now);
+    if (*dbg->hit && !m->stop)
+        ural1_pause(m);
     return e.done;
 }
 void action(int id, DWORD now)
@@ -242,6 +254,7 @@ void action(int id, DWORD now)
         cancel_erase();
         if (example.active)
             example.started = 1;
+        debug_reset();
         ural1_initial_start(m);
         break;
     case RUN:
@@ -252,6 +265,7 @@ void action(int id, DWORD now)
         ural1_pause(m);
         break;
     case RESET:
+        debug_reset();
         cancel_erase();
         ural1_reset(m);
         break;
@@ -268,19 +282,16 @@ void action(int id, DWORD now)
         return;
     case STEP:
         cancel_erase();
-        if (example.active) {
-            ural1_resume(m);
-            while (!m->stop && !one_tact(now, NULL) && !m->idle) {
-            }
-            ural1_pause(m);
-        } else
-            consume(ural1_step_lamps(m, NULL), now);
+        ural1_resume(m);
+        while (!m->stop && !one_tact(now, NULL, 1) && !m->idle && !m->split) {
+        }
+        ural1_pause(m);
         break;
     case TACT:
         cancel_erase();
         ural1_resume(m);
         if (!m->stop)
-            one_tact(now, NULL);
+            one_tact(now, NULL, 1);
         ural1_pause(m);
         break;
     case SPLIT:
@@ -322,6 +333,7 @@ void advance(DWORD now)
     }
     if (run.erase && now - run.erase_start >= 1000) {
         ural1_erase(m, 1, 1, 1000);
+        debug_sync();
         cancel_erase();
         message("Drum cleared.");
     }
@@ -342,7 +354,7 @@ void advance(DWORD now)
     for (n = 0; n < budget && !m->stop; n++) {
         if (run.speed == REAL_TIME && m->elapsed >= run.due)
             break;
-        one_tact(now, run.speed == SLOW ? NULL : &run.exposure);
+        one_tact(now, run.speed == SLOW ? NULL : &run.exposure, 0);
         if (run.speed == SLOW && (!m->device || n == 23))
             break;
         if (GetTickCount() - start >= 12)

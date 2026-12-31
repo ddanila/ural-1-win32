@@ -78,7 +78,7 @@ event available to Save all. Tear off resets the spool.
 
 ## Software library
 
-The build checks the hashes of 17 DAC files and one reference file in
+The build checks the hashes of 17 DAC files, reference data and debugger mappings in
 `software/`. It packs repeated punched rows and stores only nonzero drum
 halves. It reconstructs the complete reference drum and checks its SHA-256
 against the DAC bundle before generating C data. No network, Python or
@@ -101,10 +101,52 @@ in the research project's paired UMT format. The final summaries display
 the catalogue interpretation of the verified state. The original catalogue
 records model disagreements for `lib-sincos`, `lib-tan` and `linear`.
 
+## Debugger
+
+The Win32 session observes the pinned core's tact events. Execute stops
+are checked before a new instruction. Resuming a hit suppresses that
+check once. Write stops use the reported half-word range after the tact.
+Printing, example verification and machine stop handling take precedence.
+The debugger leaves the console's physical address stop independent.
+Read watchpoints and program editing are outside the debugger.
+
+The core's completion event closes an instruction record, including idle
+and transfer tacts. The 4,096-entry heap ring formats only visible or
+exported rows. A continuous recording writes completed rows separately.
+The displayed time uses milliseconds. Trace stop numbers use the pinned
+`ural1_stop` enumeration. Switch to Details for the instruction card,
+sign triggers and device state. Change marks accumulate until cleared,
+a new run starts or the session is restored.
+
+The importer generates `software/debug.json` from the pinned instruction
+card, assembler, listing files and workload manifests. For standard
+routines, the live magnetic job places the caller at 0033 and the routine
+at 0600. The direct listing uses 0020 and 1200. For overlays the importer
+associates each line with its module's code zone. The debugger records
+the supplying magnetic zone per drum half and checks the raw word before
+highlighting. Loader code, overwritten words and ambiguous mappings can
+have no source highlight. Breakpoints apply to physical drum addresses
+across overlays.
+
+## Session files
+
+U1S version 1 starts with the four bytes `U1S\0` and a little-endian
+32-bit version. The field order is defined in [snapshot.c](../src/snapshot.c).
+It stores explicit scalar values, bounded media arrays, panel state,
+relative timer ages, the unfinished trace entry, debugger stops and
+length-prefixed paper rows. A trailing Adler-32 detects accidental damage.
+Reading requires a supported version, validated ranges and transfer
+bounds, a matching checksum and exact end of file.
+
+Opening constructs a temporary session and separate paper spool, then
+asks before replacing the console. Restored tape names are informational.
+The normal magnetic Save command requests a new destination. Session
+storage uses the same temporary-file replacement as magnetic saves.
+
 ## Verification
 
 Run `make check` from the repository root. The Watcom executable is a
-352,256-byte i386 Windows GUI program with subsystem version 4.0.
+439,808-byte i386 Windows GUI program with subsystem version 4.0.
 The import audit covers KERNEL32, USER32, GDI32 and COMDLG32. The
 object checks cover the CPU, session, storage, printer, renderer and
 window code. A physical 386 without an FPU remains untested.
@@ -115,9 +157,12 @@ window code. A physical 386 without an FPU remains untested.
 | Watcom operator tests | Manual entry, interlocks, power, tick wrap, all speeds, recording, interrupted writes, playback, canceled eject, failed replacement, mixed cells and 819 exported lines passed |
 | [Wine 10, 1024 × 768](console.png) and [1920 × 1080](desk.png) | Zoom, scrolling, About, resize, maximize, division, stepping, printer, tape drives, library search, listing pagination, Era demo, guided Addition and exit passed |
 | Watcom example tests | 16 jobs, two tutorials, 16 byte-exact UTF-8 exports, injected failures and 24 session restores with unsaved tape and 300 lines of paper passed |
+| Watcom debugger and sessions | Decode, breakpoints, all 16 jobs with pauses, overlay mappings, 4,101-row recording, wraparound, failed recording, damaged files, paper and mid-transfer and division restores passed |
+| Wine debugger at both resolutions | Debug example, pause at 0020, step to 0021 with listing follow, trace, rules and verified completion passed |
 | Wine instrumented renderer | 32 resize and repaint cycles, zero failed GDI releases and zero tracked objects left |
 | Windows 95 4.00.950, English | Launch, zoom, scroll, division, addition with single steps, recording, save, reopen, playback and exit at 640 × 480 with 16 colors |
 | [Windows 95 library](win95-era.png) | Search, page two of square, both tutorials, lib-sqrt, era-demo, production, Return to console and exit passed |
+| [Windows 95 debugger](win95-trace.png) | Saved Addition at 0022, stepped, restored and resumed to 0026. Stopped the Era translator at 0020, followed two steps in the listing and resumed to Verified |
 
 The instrumented build writes seven fixed-clock frames to `build/fixture-*.png`
 via the Pillow test. They cover power off, ready, command entry, running,

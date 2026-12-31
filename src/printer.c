@@ -1,4 +1,4 @@
-#include "library.h"
+#include "debug.h"
 /* The EDIT control is a view onto a bounded page. Keep complete 256-line
    blocks on disk so a Win95 edit-control limit cannot truncate the roll. */
 #define ROWS 256
@@ -345,4 +345,72 @@ void switch_paper(int restore)
         refresh();
         ShowWindow(window, SW_SHOWNOACTIVATE);
     }
+}
+
+/* Stream the paper one page at a time. Stage an independent archive until
+   the complete session has passed validation and the operator accepts it. */
+static Spool staged;
+static int paper_rows(FILE *f, Row *rows, unsigned n, int load)
+{
+    unsigned i;
+    for (i = 0; i < n; i++) {
+        BYTE len = load ? 0 : (BYTE)strlen(rows[i]);
+        if (!state_bytes(f, &len, 1, load) || len >= COLS || !state_bytes(f, rows[i], len, load))
+            return 0;
+        rows[i][len] = 0;
+        if (strlen(rows[i]) != len)
+            return 0;
+    }
+    return 1;
+}
+int paper_save(FILE *f)
+{
+    Row rows[ROWS];
+    unsigned i;
+    if (!state_bytes(f, &roll->count, 4, 0) || !state_bytes(f, &roll->waiting, 4, 0))
+        return 0;
+    for (i = 0; i <= last_page(); i++) {
+        int n = read_page(i, rows);
+        if (n < 0 || !paper_rows(f, rows, n, 0))
+            return 0;
+    }
+    return paper_rows(f, roll->pending, roll->waiting, 0);
+}
+int paper_stage(FILE *f)
+{
+    unsigned count, n;
+    Spool *old = roll;
+    int ok = 0;
+    roll = &staged;
+    if (!state_bytes(f, &count, 4, 1) || count > 0x7ffffffful / COLS ||
+        !state_bytes(f, &roll->waiting, 4, 1) || (unsigned)roll->waiting > 3)
+        goto done;
+    while (roll->count < count) {
+        n = min(ROWS, count - roll->count);
+        if (!reserve_line() || !paper_rows(f, roll->tail, n, 1))
+            goto done;
+        roll->count += n;
+    }
+    ok = paper_rows(f, roll->pending, roll->waiting, 1);
+done:
+    roll = old;
+    return ok;
+}
+void paper_finish(int commit)
+{
+    Spool *old = roll;
+    int failed = run.failed;
+    if (!commit)
+        roll = &staged;
+    clear_roll();
+    roll = old;
+    run.failed = failed;
+    if (commit) {
+        *roll = staged;
+        roll->follow = 1;
+        roll->opened = 1;
+        if (window)
+            refresh();
+    }
+    memset(&staged, 0, sizeof staged);
 }

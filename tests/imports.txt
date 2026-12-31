@@ -3,6 +3,7 @@ BeginPaint
 BitBlt
 CharUpperA
 CheckMenuItem
+CloseClipboard
 CloseHandle
 CommDlgExtendedError
 CreateCompatibleBitmap
@@ -23,6 +24,7 @@ DispatchMessageA
 DrawFocusRect
 DrawTextA
 Ellipse
+EmptyClipboard
 EnableMenuItem
 EnableWindow
 EndPaint
@@ -40,6 +42,7 @@ GetConsoleMode
 GetCurrentThreadId
 GetDC
 GetDeviceCaps
+GetDlgCtrlID
 GetFileAttributesA
 GetFileType
 GetFocus
@@ -67,6 +70,10 @@ GetTempPathA
 GetTickCount
 GetVersion
 GetWindowTextA
+GlobalAlloc
+GlobalFree
+GlobalLock
+GlobalUnlock
 InflateRect
 InvalidateRect
 IsDialogMessageA
@@ -83,6 +90,7 @@ MoveFileA
 MoveToEx
 MoveWindow
 MultiByteToWideChar
+OpenClipboard
 PolyPolygon
 Polygon
 Polyline
@@ -99,6 +107,7 @@ SendMessageA
 SetBkColor
 SetBkMode
 SetCapture
+SetClipboardData
 SetConsoleCtrlHandler
 SetConsoleMode
 SetCursor
@@ -116,6 +125,7 @@ SetUnhandledExceptionFilter
 SetWindowTextA
 ShowScrollBar
 ShowWindow
+TextOutA
 TranslateMessage
 UnhandledExceptionFilter
 UnionRect

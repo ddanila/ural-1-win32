@@ -9,6 +9,7 @@ if [[ $# == 0 ]]; then
         cmp build/host.bin build/wat.bin
         wine32 build/operator.exe
         wine32 build/jobs.exe
+        wine32 build/inspect.exe
         wine32 build/stress.exe
     '
     grep -Fx "32 cycles, 0 outstanding, 0 errors" build/resources.txt
@@ -96,6 +97,30 @@ sleep .7
 shot guide
 xdotool key --delay 100 73 73 73 73 73
 wait_for '^Ural-1 - Verified - Guide 1'
+xdotool key alt+p c
+wait_for '^Ural-1$'
+xdotool key alt+p l
+wait_for '^Software library'
+xdotool type era-demo
+xdotool key alt+d
+wait_for '^Ural-1 Debugger'
+xdotool type 0020
+xdotool key alt+e 71
+sleep .6
+shot debugger
+xdotool key alt+l
+wait_for '^Listing - PC 0020'
+xdotool key 73
+wait_for '^Listing - PC 0021'
+shot mapped
+xdotool key Escape
+sleep .25
+xdotool key ctrl+d alt+t
+shot trace
+xdotool key alt+b
+shot rules
+xdotool key --delay 100 Escape 71
+wait_for '^Ural-1 - Verified - era-demo'
 xdotool key alt+p c
 wait_for '^Ural-1$'
 xdotool key alt+f x

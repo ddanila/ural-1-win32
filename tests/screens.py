@@ -29,3 +29,6 @@ assert changes(ready, frame("division")) > 30000
 assert changes(frame("division"), frame("addition")) > 500
 assert changes(frame("listing"), frame("next")) > 1000
 print(res, "zoom, pan, About, resize, repaint, division, stepping and exit passed")
+assert changes(frame("trace"), frame("rules")) > 1000
+assert changes(frame("debugger"), frame("mapped")) > 1000
+print(res, "debugger, execution breakpoint, mapped listing and trace passed")

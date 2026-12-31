@@ -34,6 +34,7 @@ read the finest inscriptions. **0** returns to the overview.
 | F7 / F8 | Operator step / one machine tact, including during transfers |
 | Ctrl+R | Reset, abandoning any incomplete transfer |
 | Ctrl+O / Ctrl+S | Open punched tape / save magnetic tape |
+| Ctrl+D | Open the debugger |
 | Ctrl+P | Show printer paper |
 | 0 / 1 | Fit window / actual size at 1800 × 1080 |
 | + / − / arrows | Zoom / scroll |
@@ -52,6 +53,71 @@ Click either again during that second to cancel.
 To try the power sequence choose **Machine → Power off**, then switch on
 Сеть and Накал. Wait for bias, then switch on Анод. The wait is 150 seconds
 in Real time and five seconds in Slow or Fast. **Restore power** bypasses it.
+
+## Debugging
+
+Open **View → Debugger** with **Ctrl+D**. The debugger observes the same
+machine as the console. Use F5 through F8 in either window. **Details**
+shows arithmetic and transfer state and explains the selected opcode.
+Register values, addresses and drum words are octal. A drum word can be
+data, so its instruction column shows a possible interpretation. The
+command register can differ from the raw word after modification or indexing.
+
+[![Debugger at a breakpoint](docs/debugger.png)](docs/debugger.png)
+
+### Watch Addition store its result
+
+1. Choose **Programs → Addition** and press Shift+F5. Wait for the halt at
+   `0021`. Open the debugger.
+2. Enter `0204-0205`, click **Write**, then press F5. The debugger pauses
+   after the store. The status identifies the instruction and write address.
+3. Enter `4204` and click **Go** to inspect the full word beginning at
+   `0204`. Its low half holds `3`. **Copy** takes the selected row.
+   **Export** saves the entire drum as a research-compatible `.mem` file.
+4. **Trace** shows the completed instructions. F5 finishes the calculation.
+   **Breakpoints** lets you disable, remove or clear stops.
+
+**Drum** marks the PC with `>`, execution stops with `B`, write stops
+with `W` and changed cells with `*`. Click **Clear \*** to clear change
+marks. Selecting a row turns off automatic following. **Follow PC**
+returns to the current instruction. Enter a single address for **Execute**
+or **Run to**. F9 toggles an execution breakpoint on the selected row.
+**Write** accepts a single address or inclusive range. A write triggers
+even if the value stays the same. Up to 128 rules can be stored. **Cancel
+run** in Breakpoints disarms a temporary destination.
+
+**Trace** retains the latest 4,096 completed instructions. Scroll right
+for the register changes, timing, write range and events. Each register
+group gives S, R, F and hexadecimal flag bits. **Export** saves the retained
+rows. **Record to file** starts a new continuous text log from the next
+completed instruction. Choose **Stop recording** to close it. The status
+reports overwritten rows and recording errors.
+
+### Follow the Era translator
+
+Open **Programs → Software library**, search for `era-demo` and choose
+**Debug**. The job starts paused before the first tact. In Drum, set
+an execution breakpoint at `0020` and press F5. Open **Listing** and press
+F7 to follow the highlighted instructions. Use F8 during group transfers.
+Select a mapped line and click **Toggle breakpoint** to stop at its runtime
+address. The listing follows the transition from translator to program.
+An unmapped or changed word clears the highlight. F5 continues the job.
+Return to console restores the operator's trace and breakpoints.
+
+[![Following the translator](docs/mapped.png)](docs/mapped.png)
+
+## Saving a session
+
+Stop with F6 and choose **File → Save session**. Copy the resulting
+`.u1s` file to another machine running this version and choose **File →
+Open session**. The machine returns stopped. F5 continues execution.
+
+A session includes mounted media, unsaved recordings, unfinished transfers,
+paper, switches, stopwatch, speed and debugger stops. The first magnetic
+save after restoration asks for a destination. Saving a session leaves
+the magnetic recording marked unsaved. Export any trace history you want
+to keep before opening another session. Session files are for the operator
+console. Return from a guided example first.
 
 ## Guided examples
 

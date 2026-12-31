@@ -1,0 +1,572 @@
+#include "debug.h"
+
+enum {
+    DRUM = 1000,
+    TRACE,
+    RULES,
+    DETAIL,
+    GRID,
+    ADDR,
+    GO,
+    FOLLOW,
+    TOGGLE,
+    UNTIL,
+    WATCH_RANGE,
+    SWITCH_RULE,
+    REMOVE_RULE,
+    CLEAR_RULES,
+    COPY_ROW,
+    SAVE_GRID,
+    RECORD_LOG,
+    CLEAR_LOG,
+    SOURCE,
+    CLEAR_MARKS,
+    STOP_TARGET,
+    END_ID
+};
+static HWND win, regbox, header, footer, controls[END_ID - DRUM], keys[4];
+#define W(id) controls[(id) - DRUM]
+static int tab = DRUM, expanded, follow = 1, tail = 1;
+static DWORD refreshed;
+static unsigned previous_total;
+static struct ural1 *const machine = &run.cpu;
+
+static HWND make(const char *type, const char *label, int id, DWORD style)
+{
+    HWND c = CreateWindow(type, label, WS_CHILD | WS_VISIBLE | style, 0, 0, 1, 1, win, (HMENU)id,
+                          GetModuleHandle(NULL), NULL);
+    SendMessage(c, WM_SETFONT, (WPARAM)GetStockObject(id ? DEFAULT_GUI_FONT : ANSI_FIXED_FONT),
+                FALSE);
+    if (id >= DRUM)
+        W(id) = c;
+    return c;
+}
+static HWND button(int id, const char *s) { return make("BUTTON", s, id, WS_TABSTOP); }
+static void place(HWND c, int x, int y, int w, int h)
+{
+    MoveWindow(c, x, y, max(1, w), max(1, h), TRUE);
+}
+static void arrange(void)
+{
+    RECT r;
+    int i, w, h, y, unit, x;
+    GetClientRect(win, &r);
+    w = r.right;
+    h = r.bottom;
+    y = expanded ? 141 : 72;
+    place(regbox, 10, 6, w - 20, y - 8);
+    for (i = DRUM; i <= DETAIL; i++)
+        place(W(i), 8 + (i - DRUM) * 108, y, 104, 25);
+    place(header, 10, y + 31, w - 20, 18);
+    place(W(GRID), 8, y + 50, w - 16, h - y - 151);
+    place(footer, 10, h - 97, w - 20, 21);
+    for (i = ADDR; i < END_ID; i++)
+        ShowWindow(W(i), SW_HIDE);
+    x = 8;
+    for (i = ADDR; i < END_ID; i++) {
+        int width = 78;
+        if (i == SOURCE)
+            continue;
+        if (i == ADDR || i == GO || i == TOGGLE || i == WATCH_RANGE) {
+            if (tab == TRACE)
+                continue;
+        } else if (i == FOLLOW || i == COPY_ROW || i == SAVE_GRID) {
+            if (tab == RULES)
+                continue;
+        } else if (i == UNTIL || i == CLEAR_MARKS) {
+            if (tab != DRUM)
+                continue;
+        } else if (i >= SWITCH_RULE && i <= CLEAR_RULES) {
+            if (tab != RULES)
+                continue;
+        } else if (i == STOP_TARGET) {
+            if (tab != RULES)
+                continue;
+        } else if (tab != TRACE)
+            continue;
+        if (i == ADDR)
+            width = 90;
+        if (i == GO)
+            width = 39;
+        if (i == TOGGLE)
+            width = 73;
+        if (i == WATCH_RANGE)
+            width = 65;
+        if (i == UNTIL)
+            width = 63;
+        if (i == FOLLOW)
+            width = 74;
+        if (i == COPY_ROW)
+            width = 50;
+        if (i == SAVE_GRID)
+            width = 61;
+        if (i == CLEAR_MARKS)
+            width = 62;
+        if (i == RECORD_LOG)
+            width = 118;
+        if (i == STOP_TARGET)
+            width = 88;
+        if (i == GO && tab == RULES)
+            continue;
+        place(W(i), x, h - 73, width, 26);
+        ShowWindow(W(i), SW_SHOW);
+        x += width + 3;
+    }
+    unit = (w - 16) / 5;
+    for (i = 0; i < 4; i++)
+        place(keys[i], 8 + i * unit, h - 37, unit - 4, 28);
+    place(W(SOURCE), 8 + 4 * unit, h - 37, unit, 28);
+    ShowWindow(W(SOURCE), SW_SHOW);
+}
+static int selection_index(void) { return SendMessage(W(GRID), LB_GETCURSEL, 0, 0); }
+static unsigned rows(void)
+{
+    return tab == DRUM ? 2048 : tab == TRACE ? dbg->count : dbg->rules.count;
+}
+static void row_text(unsigned n, char *s)
+{
+    if (tab == DRUM) {
+        char cmd[40], pair[20] = "";
+        decode(cmd, machine->drum[n]);
+        if (!(n & 1))
+            sprintf(pair, "%06o%06o", machine->drum[n], machine->drum[n + 1]);
+        sprintf(s, "%c%c%c%c  %04o    %06o    %-15s %s", machine->pc == n ? '>' : ' ',
+                debug_match(n, 0) ? 'B' : ' ', debug_match(n, 1) ? 'W' : ' ',
+                dbg->dirty[n] ? '*' : ' ', n, machine->drum[n], cmd, pair);
+    } else if (tab == TRACE)
+        debug_format(s, history(n));
+    else {
+        Break *b = dbg->rules.items + n;
+        sprintf(s, "  [%c]    %-10s %04o", b->enabled ? 'X' : ' ', b->write ? "Write" : "Execute",
+                b->first);
+        if (b->last != b->first)
+            sprintf(s + strlen(s), "-%04o", b->last);
+    }
+}
+static void draw_item(DRAWITEMSTRUCT *d)
+{
+    char line[384];
+    unsigned n = d->itemID;
+    int selected = d->itemState & ODS_SELECTED;
+    COLORREF fg = GetSysColor(selected ? COLOR_HIGHLIGHTTEXT : COLOR_WINDOWTEXT);
+    HGDIOBJ old;
+    FillRect(d->hDC, &d->rcItem, GetSysColorBrush(selected ? COLOR_HIGHLIGHT : COLOR_WINDOW));
+    if (n >= rows())
+        return;
+    row_text(n, line);
+    if (!selected && tab == DRUM) {
+        if (n == machine->pc)
+            fg = RGB(0, 0, 180);
+        else if (line[1] == 'B' || line[2] == 'W')
+            fg = RGB(180, 0, 0);
+        else if (dbg->dirty[n])
+            fg = RGB(0, 115, 75);
+    }
+    old = SelectObject(d->hDC, GetStockObject(ANSI_FIXED_FONT));
+    SetBkMode(d->hDC, TRANSPARENT);
+    SetTextColor(d->hDC, fg);
+    TextOut(d->hDC, d->rcItem.left + 3, d->rcItem.top + 1, line, strlen(line));
+    SelectObject(d->hDC, old);
+}
+static void set_label(HWND c, const char *s)
+{
+    char old[768];
+    GetWindowText(c, old, sizeof old);
+    if (strcmp(old, s))
+        SetWindowText(c, s);
+}
+static void center_drum(int at)
+{
+    RECT r;
+    GetClientRect(W(GRID), &r);
+    SendMessage(W(GRID), LB_SETTOPINDEX, max(0, at - r.bottom / 36), 0);
+}
+static void update_grid(void)
+{
+    unsigned n = rows(), i;
+    int old = SendMessage(W(GRID), LB_GETCOUNT, 0, 0);
+    if ((unsigned)old != n) {
+        SendMessage(W(GRID), WM_SETREDRAW, FALSE, 0);
+        if ((unsigned)old > n) {
+            SendMessage(W(GRID), LB_RESETCONTENT, 0, 0);
+            old = 0;
+        }
+        for (i = old; i < n; i++)
+            if (SendMessage(W(GRID), LB_ADDSTRING, 0, 0) < 0)
+                break;
+        SendMessage(W(GRID), WM_SETREDRAW, TRUE, 0);
+    }
+    if (n) {
+        int at = selection_index();
+        if (tab == DRUM && follow)
+            at = machine->pc;
+        else if (tab == TRACE && tail)
+            at = n - 1;
+        if (tab == TRACE) {
+            if (!tail && dbg->total > HISTORY && dbg->total > previous_total)
+                at -= min((unsigned)HISTORY, dbg->total - max(previous_total, (unsigned)HISTORY));
+            previous_total = dbg->total;
+        }
+        if (at < 0)
+            at = 0;
+        if (at != selection_index()) {
+            SendMessage(W(GRID), LB_SETCURSEL, at, 0);
+            if (tab == DRUM)
+                center_drum(at);
+        }
+    }
+    InvalidateRect(W(GRID), NULL, FALSE);
+}
+static void update_view(void)
+{
+    int i;
+    struct ural1 *m = machine;
+    Entry *e = &dbg->current;
+    char s[768], a[16], b[16], cmd[32], *p;
+    octal(a, m->s, 13);
+    octal(b, m->r, 12);
+    decode(cmd, m->command);
+    p = s +
+        sprintf(
+            s,
+            "PC %04o    Command %06o  %-14s Drum %06o    %lu ms\r\nS  %s    R %s    F %04o    "
+            "Index %u\r\nPhi %u   Omega %u   Latch %u   Decoder %02o   Phase %u   Idle %u\r\n%s",
+            m->pc, m->command, cmd, m->drum[m->pc], (unsigned long)(m->elapsed / 1000000), a, b,
+            m->f, m->indexing, m->phi, m->omega, m->phi_latch, m->decoder, m->phase, m->idle,
+            reason());
+    if (e->tacts)
+        p += sprintf(p, "   |   In progress %04o %06o, tact %u", e->pc, e->cmd, e->tacts);
+    if (expanded)
+        sprintf(p,
+                "\r\nSign %u   R sign %u   Extra S %02o / R %02o   Control %04o\r\nDevice %u   "
+                "Zone %04o   Start %04o   Progress %u/%u   Seek %u\r\nTape positions (ms)   "
+                "Punched %lu    Magnetic %lu",
+                m->sign, m->r_sign, m->extra, m->r_extra, m->control_address, m->device, m->zone,
+                m->start, m->progress, m->length, m->seeking,
+                (unsigned long)(m->punched_position / 1000000),
+                (unsigned long)(m->magnetic_position / 1000000));
+    if (expanded) {
+        int n = selection_index();
+        unsigned code = tab == DRUM && n >= 0 && n < 2048 ? m->drum[n] : m->command;
+        unsigned op = (code >> 12) & 037;
+        sprintf(s + strlen(s), "\r\n%s  %s", operations[op], descriptions[op]);
+    }
+    set_label(regbox, s);
+    set_label(header, tab == DRUM ? "Marks Address   Octal     Decode          Full word"
+                      : tab == TRACE
+                          ? "     No. PC   Word   Instruction  Tacts  S R F Flags -> S R F Flags"
+                          : " Enabled   Type       Address (octal)");
+    if (tab == DRUM)
+        strcpy(s, "> PC   B Execute   W Write   * Changed    Octal address or range");
+    else if (tab == TRACE)
+        sprintf(s, "%u retained   %u overwritten   %s", dbg->count, dbg->total - dbg->count,
+                dbg->record ? "Recording" : "Flags (hex) 1 Phi  2 Omega  4 Latch  8 Index");
+    else
+        strcpy(s, "Enter an octal address or write range, e.g. 0204-0205.");
+    if (dbg->target)
+        sprintf(s, "Run to %04o armed. Cancel in Breakpoints.", dbg->target - 1);
+    if (dbg->memory_error)
+        strcpy(s, "Out of memory allocating trace history.");
+    if (dbg->record_error)
+        strcpy(s, "Trace recording failed. Check free space.");
+    set_label(footer, s);
+    set_label(W(RECORD_LOG), dbg->record ? "Stop recording" : "Record to file");
+    set_label(W(FOLLOW),
+              tab == DRUM ? (follow ? "Following" : "Follow PC") : (tail ? "Following" : "Follow"));
+    EnableWindow(W(SOURCE), example.active && example.id < WORKS);
+    for (i = 0; i < 4; i++)
+        EnableWindow(keys[i], available(GetDlgCtrlID(keys[i])));
+    update_grid();
+}
+static void select_tab(int id)
+{
+    int i;
+    tab = id;
+    SendMessage(W(GRID), LB_RESETCONTENT, 0, 0);
+    SendMessage(W(GRID), LB_SETHORIZONTALEXTENT, tab == TRACE ? 1900 : 0, 0);
+    for (i = DRUM; i <= RULES; i++)
+        SendMessage(W(i), BM_SETSTATE, i == tab, 0);
+    arrange();
+    update_view();
+}
+static int address(const char **at, unsigned *value)
+{
+    unsigned x = 0, n = 0;
+    while (**at >= '0' && **at <= '7') {
+        x = x * 8 + **at - '0';
+        ++*at;
+        n++;
+    }
+    if (!n || n > 4)
+        return 0;
+    *value = x & 03777;
+    return 1;
+}
+static void copy_row(int n)
+{
+    char text[384];
+    HGLOBAL h;
+    char *p;
+    if (n < 0 || (unsigned)n >= rows())
+        return;
+    row_text(n, text);
+    h = GlobalAlloc(GMEM_MOVEABLE, strlen(text) + 1);
+    if (!h)
+        return;
+    p = GlobalLock(h);
+    if (p) {
+        strcpy(p, text);
+        GlobalUnlock(h);
+        if (OpenClipboard(win)) {
+            EmptyClipboard();
+            if (SetClipboardData(CF_TEXT, h))
+                h = NULL;
+            CloseClipboard();
+        }
+    }
+    if (h)
+        GlobalFree(h);
+}
+static void perform(int id)
+{
+    int n = selection_index();
+    char path[MAX_PATH] = "", buf[40];
+    const char *at = buf;
+    unsigned first, last;
+    if (id >= DRUM && id <= RULES) {
+        select_tab(id);
+        return;
+    }
+    switch (id) {
+    case IDCANCEL:
+        ShowWindow(win, SW_HIDE);
+        return;
+    case GRID:
+        if (tab == DRUM) {
+            follow = 0;
+            if (n >= 0) {
+                sprintf(buf, "%04o", n);
+                SetWindowText(W(ADDR), buf);
+            }
+        }
+        if (tab == TRACE)
+            tail = 0;
+        break;
+    case GO:
+    case WATCH_RANGE:
+    case TOGGLE:
+    case UNTIL:
+        GetWindowText(W(ADDR), buf, sizeof buf);
+        if (!*at && n >= 0 && tab == DRUM)
+            sprintf(buf, "%04o", n);
+        if (!address(&at, &first))
+            goto invalid;
+        last = first;
+        if (id == WATCH_RANGE && *at == '-') {
+            at++;
+            if (!address(&at, &last))
+                goto invalid;
+        }
+        if (*at || first > last)
+            goto invalid;
+        if (id == GO || id == UNTIL) {
+            follow = 0;
+            SendMessage(W(GRID), LB_SETCURSEL, first, 0);
+            center_drum(first);
+            SetFocus(W(GRID));
+            if (id == UNTIL && available(RUN)) {
+                dbg->target = first + 1;
+                SendMessage(desk_window, WM_COMMAND, RUN, 0);
+            }
+        } else if (!debug_break(first, last, id == WATCH_RANGE))
+            goto invalid;
+        break;
+    case FOLLOW:
+        if (tab == DRUM) {
+            follow = !follow;
+            if (follow) {
+                center_drum(machine->pc);
+                SetWindowText(W(ADDR), "");
+            }
+        } else
+            tail = !tail;
+        break;
+    case DETAIL:
+        expanded = !expanded;
+        set_label(W(DETAIL), expanded ? "Less" : "Details");
+        arrange();
+        break;
+    case SOURCE:
+        debug_listing();
+        break;
+    case SWITCH_RULE:
+        if (n >= 0)
+            dbg->rules.items[n].enabled ^= 1;
+        break;
+    case REMOVE_RULE:
+        if (n >= 0)
+            debug_remove(n);
+        break;
+    case CLEAR_RULES:
+        dbg->rules.count = 0;
+        dbg->target = 0;
+        break;
+    case STOP_TARGET:
+        dbg->target = 0;
+        break;
+    case COPY_ROW:
+        copy_row(n);
+        break;
+    case CLEAR_LOG:
+        debug_clear();
+        break;
+    case CLEAR_MARKS:
+        memset(dbg->dirty, 0, sizeof dbg->dirty);
+        break;
+    case SAVE_GRID:
+        if (choose_file(win, path, tab == DRUM ? 4 : 2, 1))
+            save_file(win, path, tab == DRUM ? dump_drum : dump_trace);
+        break;
+    case RECORD_LOG:
+        if (dbg->record)
+            debug_record(NULL);
+        else if (choose_file(win, path, 2, 1)) {
+            FILE *f = fopen(path, "wb");
+            if (f)
+                debug_record(f);
+            else
+                MessageBox(win, "Cannot create trace.", "Ural-1", MB_ICONEXCLAMATION);
+        }
+        break;
+    case RUN:
+    case STOP_KEY:
+    case STEP:
+    case TACT:
+        SendMessage(desk_window, WM_COMMAND, id, 0);
+        break;
+    default:
+        return;
+    }
+    update_view();
+    return;
+invalid:
+    MessageBox(win,
+               "Use 0000-3777, or a full-word address. Write also accepts a range.\nThe limit is "
+               "128 breakpoints.",
+               "Breakpoint or address", MB_ICONEXCLAMATION);
+}
+static LRESULT CALLBACK inspect_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
+{
+    switch (msg) {
+    case WM_GETMINMAXINFO:
+        ((MINMAXINFO *)lp)->ptMinTrackSize.x = 635;
+        ((MINMAXINFO *)lp)->ptMinTrackSize.y = 390;
+        return 0;
+    case WM_MEASUREITEM:
+        ((MEASUREITEMSTRUCT *)lp)->itemHeight = 18;
+        return 1;
+    case WM_DRAWITEM:
+        draw_item((DRAWITEMSTRUCT *)lp);
+        return 1;
+    case WM_CLOSE:
+        ShowWindow(w, SW_HIDE);
+        return 0;
+    case WM_SIZE:
+        if (keys[3])
+            arrange();
+        return 0;
+    case WM_COMMAND:
+        if (LOWORD(wp) == GRID && HIWORD(wp) != LBN_SELCHANGE)
+            return 0;
+        if (LOWORD(wp) != ADDR)
+            perform(LOWORD(wp));
+        return 0;
+    }
+    return DefWindowProc(w, msg, wp, lp);
+}
+void debugger(int open)
+{
+    DWORD now = GetTickCount();
+    if (!open && (!win || !IsWindowVisible(win) || (!machine->stop && now - refreshed < 100)))
+        return;
+    refreshed = now;
+    if (!win) {
+        WNDCLASS wc;
+        int sw = GetSystemMetrics(SM_CXSCREEN), sh = GetSystemMetrics(SM_CYSCREEN),
+            w = min(sw, 760), h = min(sh - 36, 540);
+        memset(&wc, 0, sizeof wc);
+        wc.lpszClassName = "UralInspector";
+        wc.lpfnWndProc = inspect_proc;
+        wc.hInstance = GetModuleHandle(NULL);
+        wc.hCursor = LoadCursor(NULL, IDC_ARROW);
+        wc.hbrBackground = GetSysColorBrush(COLOR_BTNFACE);
+        RegisterClass(&wc);
+        win =
+            CreateWindow(wc.lpszClassName, "Ural-1 Debugger", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
+                         (sw - w) / 2, (sh - h) / 3, w, h, desk_window, NULL, wc.hInstance, NULL);
+        if (!win)
+            return;
+        regbox = make("STATIC", "", 0, SS_LEFT | SS_NOPREFIX);
+        header = make("STATIC", "", 0, SS_LEFT);
+        footer = make("STATIC", "", 0, SS_LEFT);
+        button(DRUM, "&Drum");
+        button(TRACE, "&Trace");
+        button(RULES, "&Breakpoints");
+        button(DETAIL, "Details");
+        make("LISTBOX", "", GRID,
+             WS_BORDER | WS_VSCROLL | WS_HSCROLL | WS_TABSTOP | LBS_NOTIFY | LBS_OWNERDRAWFIXED |
+                 LBS_NOINTEGRALHEIGHT);
+        make("EDIT", "", ADDR, WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL);
+        SendMessage(W(ADDR), EM_LIMITTEXT, 12, 0);
+        button(GO, "&Go");
+        button(FOLLOW, "Follow PC");
+        button(TOGGLE, "&Execute");
+        button(UNTIL, "Run to");
+        button(WATCH_RANGE, "&Write");
+        button(SWITCH_RULE, "Toggle");
+        button(REMOVE_RULE, "Remove");
+        button(CLEAR_RULES, "Clear all");
+        button(COPY_ROW, "Copy");
+        button(SAVE_GRID, "Export");
+        button(RECORD_LOG, "Record to file");
+        button(CLEAR_LOG, "Clear log");
+        button(SOURCE, "&Listing");
+        button(CLEAR_MARKS, "Clear *");
+        button(STOP_TARGET, "Cancel run");
+        keys[0] = button(RUN, "Run F5");
+        keys[1] = button(STOP_KEY, "Stop F6");
+        keys[2] = button(STEP, "Step F7");
+        keys[3] = button(TACT, "Tact F8");
+        select_tab(DRUM);
+    }
+    update_view();
+    if (open) {
+        ShowWindow(win, SW_SHOWNORMAL);
+        SetForegroundWindow(win);
+        SetFocus(W(ADDR));
+        SendMessage(W(ADDR), EM_SETSEL, 0, -1);
+    }
+}
+int debugger_message(MSG *msg)
+{
+    if (!win || (msg->hwnd != win && GetParent(msg->hwnd) != win))
+        return 0;
+    if (msg->message == WM_KEYDOWN) {
+        if (msg->wParam == VK_RETURN && msg->hwnd == W(ADDR)) {
+            perform(tab == RULES ? TOGGLE : GO);
+            return 1;
+        }
+        if (msg->wParam == VK_F9 && tab == DRUM) {
+            int n = selection_index();
+            if (n >= 0)
+                debug_break(n, n, 0);
+            update_view();
+            return 1;
+        }
+        if (msg->wParam == 'C' && GetKeyState(VK_CONTROL) < 0 && msg->hwnd == W(GRID)) {
+            perform(COPY_ROW);
+            return 1;
+        }
+    }
+    return IsDialogMessage(win, msg);
+}

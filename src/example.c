@@ -1,4 +1,4 @@
-#include "library.h"
+#include "debug.h"
 
 Example example;
 static Session saved;
@@ -87,6 +87,7 @@ int begin_example(int id, DWORD now)
         memset(&run, 0, sizeof run);
     } else
         discard_machine();
+    debug_example(1);
     switch_paper(0);
     memset(&example, 0, sizeof example);
     example.id = id;
@@ -121,6 +122,7 @@ void end_example(DWORD now)
     if (!example.active)
         return;
     discard_machine();
+    debug_example(0);
     run = saved;
     memset(&saved, 0, sizeof saved);
     memset(&example, 0, sizeof example);

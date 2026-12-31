@@ -17,10 +17,11 @@ static int error(HWND parent, const char *s)
 int choose_file(HWND owner, char *path, int kind, int save)
 {
     OPENFILENAME of;
-    static const char *filters[] = {"Punched tape (*.upt)\0*.upt\0All files\0*.*\0",
-                                    "Magnetic tape (*.umt)\0*.umt\0All files\0*.*\0",
-                                    "Text (*.txt)\0*.txt\0All files\0*.*\0"};
-    static const char *ext[] = {"upt", "umt", "txt"};
+    static const char *filters[] = {
+        "Punched tape (*.upt)\0*.upt\0All files\0*.*\0",
+        "Magnetic tape (*.umt)\0*.umt\0All files\0*.*\0", "Text (*.txt)\0*.txt\0All files\0*.*\0",
+        "Session (*.u1s)\0*.u1s\0All files\0*.*\0", "Drum (*.mem)\0*.mem\0All files\0*.*\0"};
+    static const char *ext[] = {"upt", "umt", "txt", "u1s", "mem"};
     int ok;
     memset(&of, 0, sizeof of);
     of.lStructSize = offsetof(OPENFILENAME, lpTemplateName) + sizeof of.lpTemplateName;
@@ -99,12 +100,13 @@ static int save_magnetic(int as)
     char path[MAX_PATH];
     if (!m->magnetic.count)
         return error(desk_window, "No recorded magnetic zones to save.");
-    lstrcpy(path, run.name[1]);
-    if ((as || !*path) && !choose_file(desk_window, path, 1, 1))
+    lstrcpy(path, run.detached ? "Recording.umt" : run.name[1]);
+    if ((as || run.detached || !*path) && !choose_file(desk_window, path, 1, 1))
         return 0;
     if (!save_file(desk_window, path, save_zones))
         return 0;
     lstrcpy(run.name[1], path);
+    run.detached = 0;
     run.changed = 0;
     message("Magnetic tape saved.");
     return 1;
@@ -159,6 +161,7 @@ static int install(int mag, const char *name, const char *text, int blank)
     *drive = next;
     lstrcpyn(run.name[mag], name, MAX_PATH);
     if (mag) {
+        run.detached = 0;
         run.changed = 0;
         m->magnetic_position = m->start_position;
     } else
