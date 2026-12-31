@@ -26,6 +26,7 @@ enum {
 };
 static HWND trace_info, win, regbox, header, footer, controls[END_ID - DRUM], keys[4];
 #define W(id) controls[(id) - DRUM]
+static int narrow;
 static int tab = DRUM, expanded, follow = 1, tail = 1;
 static DWORD refreshed;
 static unsigned previous_total;
@@ -49,22 +50,26 @@ static void place(HWND c, int x, int y, int w, int h)
 static void arrange(void)
 {
     RECT r;
-    int i, w, h, y, unit, x;
+    int i, w, h, y, unit, x, compact, bottom;
     GetClientRect(win, &r);
     w = r.right;
     h = r.bottom;
-    y = expanded && tab != TRACE ? 151 : 76;
+    compact = narrow = w < 625;
+    SendMessage(W(GRID), LB_SETHORIZONTALEXTENT, tab == TRACE ? 610 : compact ? 355 : 480, 0);
+    bottom = compact ? 145 : 96;
+    y = expanded && tab != TRACE ? (compact ? 190 : 151) : (compact ? 109 : 76);
     place(regbox, 12, 7, w - 24, y - 9);
     for (i = DRUM; i <= DETAIL; i++)
-        place(W(i), 8 + (i - DRUM) * 108, y, 104, 25);
+        place(W(i), 8 + (i - DRUM) * min(108, (w - 16) / 4), y, min(108, (w - 16) / 4) - 4, 25);
     place(header, 11, y + 30, w - 22, 18);
-    place(W(GRID), 8, y + 50, w - 16, h - y - 151 - (tab == TRACE ? 72 : 0));
-    place(trace_info, 12, h - 169, w - 24, 72);
+    place(W(GRID), 8, y + 50, w - 16, h - y - bottom - 55 - (tab == TRACE ? 72 : 0));
+    place(trace_info, 12, h - bottom - 73, w - 24, 72);
     ShowWindow(trace_info, tab == TRACE ? SW_SHOW : SW_HIDE);
-    place(footer, 11, h - 96, w - 22, 20);
+    place(footer, 11, h - bottom, w - 22, compact ? 36 : 20);
     for (i = ADDR; i < END_ID; i++)
         ShowWindow(W(i), SW_HIDE);
     x = 8;
+    y = h - (compact ? 106 : 73);
     for (i = ADDR; i < END_ID; i++) {
         int width = 78;
         if (i == SOURCE)
@@ -110,7 +115,11 @@ static void arrange(void)
             width = 88;
         if (i == GO && tab == RULES)
             continue;
-        place(W(i), x, h - 73, width, 26);
+        if (x + width > w - 8) {
+            y += 32;
+            x = 8;
+        }
+        place(W(i), x, y, width, 26);
         ShowWindow(W(i), SW_SHOW);
         x += width + 3;
     }
@@ -166,6 +175,14 @@ static void draw_item(DRAWITEMSTRUCT *d)
                 : e->output ? "Output"
                 : e->device ? "Tape"
                             : "");
+    } else if (narrow && tab == DRUM) {
+        char cmd[40], pair[20] = "";
+        decode(cmd, machine->drum[n]);
+        if (!(n & 1))
+            sprintf(pair, "%06o%06o", machine->drum[n], machine->drum[n + 1]);
+        sprintf(line, "%c%c%c%c %04o %06o %-12s %s", machine->pc == n ? '>' : ' ',
+                debug_match(n, 0) ? 'B' : ' ', debug_match(n, 1) ? 'W' : ' ',
+                dbg->dirty[n] ? '*' : ' ', n, machine->drum[n], cmd, pair);
     } else
         row_text(n, line);
     if (!selected && tab == DRUM && GetSysColor(COLOR_WINDOW) == RGB(255, 255, 255)) {
@@ -285,8 +302,10 @@ static void draw_comparison(DRAWITEMSTRUCT *item)
         char a[16], b[16];
         octal(a, sample->s, 13);
         octal(b, sample->r, 12);
-        sprintf(text, "%-8sS %s   R %s   F %04o   Flags %02X", i ? "After" : "Before", a, b,
-                sample->f, sample->flags);
+        sprintf(text,
+                item->rcItem.right < 60 * width ? "%-7sS%s R%s F%04o X%02X"
+                                                : "%-8sS %s   R %s   F %04o   Flags %02X",
+                i ? "After" : "Before", a, b, sample->f, sample->flags);
         TextOut(dc, 0, i * step, text, strlen(text));
     }
     *p = 0;
@@ -307,10 +326,14 @@ static void draw_comparison(DRAWITEMSTRUCT *item)
     if (e->stage)
         strcpy(p, e->stage == 1 ? "Translation" : "Execution");
     TextOut(dc, 0, step * 2 + 4, text, strlen(text));
-    field(dc, 10, 13, 3, e->before.s, e->after.s, width, step);
-    field(dc, 28, 12, 3, e->before.r, e->after.r, width, step);
-    field(dc, 45, 4, 3, e->before.f, e->after.f, width, step);
-    field(dc, 58, 2, 4, e->before.flags, e->after.flags, width, step);
+    field(dc, item->rcItem.right < 60 * width ? 8 : 10, 13, 3, e->before.s, e->after.s, width,
+          step);
+    field(dc, item->rcItem.right < 60 * width ? 23 : 28, 12, 3, e->before.r, e->after.r, width,
+          step);
+    field(dc, item->rcItem.right < 60 * width ? 37 : 45, 4, 3, e->before.f, e->after.f, width,
+          step);
+    field(dc, item->rcItem.right < 60 * width ? 43 : 58, 2, 4, e->before.flags, e->after.flags,
+          width, step);
     SelectObject(dc, font);
 }
 static void trace_selection(void)
@@ -341,9 +364,24 @@ static void update_view(void)
             m->pc, m->command, cmd, m->drum[m->pc], (unsigned long)(m->elapsed / 1000000), a, b,
             m->f, m->indexing, m->phi, m->omega, m->phi_latch, m->decoder, m->phase, m->idle,
             reason());
+    if (narrow)
+        p = s + sprintf(s,
+                        "PC %04o   %06o   %s   Drum %06o\r\nS %s   R %s   F %04o\r\nPhi %u Omega "
+                        "%u Latch %u Index %u Decoder %02o\r\nPhase %u Idle %u   %lu ms   %s",
+                        m->pc, m->command, cmd, m->drum[m->pc], a, b, m->f, m->phi, m->omega,
+                        m->phi_latch, m->indexing, m->decoder, m->phase, m->idle,
+                        (unsigned long)(m->elapsed / 1000000), reason());
     if (e->tacts)
         p += sprintf(p, "   |   In progress %04o %06o, tact %u", e->pc, e->cmd, e->tacts);
-    if (expanded && tab != TRACE)
+    if (narrow && expanded && tab != TRACE)
+        sprintf(p,
+                "\r\nSigns %u/%u Extra %02o/%02o Control %04o\r\nDevice %u Zone %04o Start %04o "
+                "Seek %u\r\nProgress %u/%u  P %lu ms M %lu ms",
+                m->sign, m->r_sign, m->extra, m->r_extra, m->control_address, m->device, m->zone,
+                m->start, m->seeking, m->progress, m->length,
+                (unsigned long)(m->punched_position / 1000000),
+                (unsigned long)(m->magnetic_position / 1000000));
+    else if (expanded && tab != TRACE)
         sprintf(p,
                 "\r\nSign %u   R sign %u   Extra S %02o / R %02o   Control %04o\r\nDevice %u   "
                 "Zone %04o   Start %04o   Progress %u/%u   Seek %u\r\nTape positions (ms)   "
@@ -363,6 +401,10 @@ static void update_view(void)
                       : tab == TRACE
                           ? "     No. PC   Word   Instruction  Tacts  Start ms  +ms     Event"
                           : " Enabled   Type       Address (octal)");
+    if (narrow && tab == DRUM)
+        set_label(header, "Mark Addr Octal  Instruction  Full word");
+    if (narrow && tab == TRACE)
+        set_label(header, "     No. PC   Word   Instruction  Tacts  Time");
     if (tab == DRUM)
         strcpy(s, "> PC   B Execute   W Write   * Changed    Octal address or range");
     else if (tab == TRACE)
@@ -370,6 +412,10 @@ static void update_view(void)
                 dbg->record ? "Recording" : "Flags (hex) 1 Phi  2 Omega  4 Latch  8 Index");
     else
         strcpy(s, "Enter an octal address or write range, e.g. 0204-0205.");
+    if (narrow && tab == TRACE)
+        sprintf(s,
+                "%u retained   %u overwritten   %s\r\nFlags  1 Phi   2 Omega   4 Latch   8 Index",
+                dbg->count, dbg->total - dbg->count, dbg->record ? "Recording" : "");
     if (dbg->target)
         sprintf(s, "Run to %04o armed. Cancel in Breakpoints.", dbg->target - 1);
     if (dbg->memory_error)
@@ -574,8 +620,8 @@ static LRESULT CALLBACK inspect_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
 {
     switch (msg) {
     case WM_GETMINMAXINFO:
-        ((MINMAXINFO *)lp)->ptMinTrackSize.x = 635;
-        ((MINMAXINFO *)lp)->ptMinTrackSize.y = 390;
+        ((MINMAXINFO *)lp)->ptMinTrackSize.x = 424;
+        ((MINMAXINFO *)lp)->ptMinTrackSize.y = 440;
         return 0;
     case WM_CTLCOLORSTATIC:
         if ((HWND)lp == header) {
@@ -597,8 +643,10 @@ static LRESULT CALLBACK inspect_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         ShowWindow(w, SW_HIDE);
         return 0;
     case WM_SIZE:
-        if (keys[3])
+        if (keys[3]) {
             arrange();
+            update_view();
+        }
         return 0;
     case WM_COMMAND:
         if (LOWORD(wp) == GRID && HIWORD(wp) != LBN_SELCHANGE)
@@ -668,7 +716,7 @@ void debugger(int open)
         select_tab(tab);
     }
     update_view();
-    if (open) {
+    if (open && open != PREPARE_VIEW) {
         if (!IsWindowVisible(win) || IsIconic(win))
             ShowWindow(win, view_show(V_DEBUG));
         SetForegroundWindow(win);

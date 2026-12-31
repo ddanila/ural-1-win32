@@ -13,6 +13,26 @@ The machine halts at octal address `0016` after 19.820 seconds of machine time.
 
 [Inspect the lettering, instruments, running lamps and Windows 95 views](docs/gallery.md)
 
+For a brief tour, open **Help → [Getting started](docs/intro.png)**.
+The first launch offers this in the status bar. Escape dismisses the hint.
+
+## Arrange the workspace
+
+Choose **View → Workspace**. Console is the default.
+
+| Layout | When to use it |
+| --- | --- |
+| Console | Use the full drawing area and open tools individually. |
+| [Operator](docs/operator.png) | Watch tape travel and paper output alongside the console. |
+| [Research](docs/research.png) | Inspect the drum, trace or breakpoints beside the console. Ctrl+P shows output on demand. |
+
+Operator and Research need at least 1024 × 640 pixels of usable desktop
+after the taskbar. Smaller desktops keep the windows floating. At
+1024 × 768 the console uses the left 600 pixels. Use F2 for fine print.
+Move windows independently or choose **Rearrange workspace** to tile
+them again. Choose **Console** to restore the previous floating layout.
+The application remembers the selected workspace on normal exit.
+
 ## Operate the console
 
 Hover over a register lamp to see its bit number, current bit and octal
@@ -21,7 +41,9 @@ During a run, brightness averages activity across a frame. Stop with F6
 to inspect a stable value.
 
 Hover over a Russian control for an English hint, switch position or
-pending entry. Unavailable controls have lighter outlines. The status bar
+pending entry. After a short pause, a [popup](docs/hint.png) explains
+the control. Turn it off with **View → Control hints**. The status bar
+still shows the immediate reading. Unavailable controls have lighter outlines. The status bar
 explains the interlock. Click to operate, or use Tab, Shift+Tab and Space.
 Dragging off a button before releasing cancels the press. F1 explains the active window or lesson.
 Use Ctrl+Tab to jump between the two digit banks, side keys, power,
@@ -39,7 +61,8 @@ read the finest inscriptions. Zoom keeps the focused key or the center
 of the current view in sight. **0** returns to the overview. At 640 × 480
 some inscriptions only appear when zoomed in. Press **F1** for the [illustrated guide](docs/help.png). Search by English
 name or transliteration. For example, enter `schetchik` for the eleven
-command-counter lamps. Select a row and press **Alt+L** to locate it on
+command-counter lamps. [Search terms](docs/alias.png) can appear in any order. Try
+`counter program` or `load punch`. Select a row and press **Alt+L** to locate it on
 the console without operating it.
 
 Right-click a lamp or control, or use **Shift+F10** on the keyboard
@@ -79,14 +102,14 @@ Escape or moving focus away discards the draft.
 
 On a normal exit, the application writes `URAL1.INI` beside the executable.
 It remembers window positions and sizes, zoom and scroll, status bar
-visibility, toolbar, animation, confirmations, printer following and debugger views. **View → Reset layout**
+visibility, workspace, control hints, toolbar, animation, confirmations, printer following and debugger views. **View → Reset layout**
 restores the original arrangement. Settings are optional on read-only media.
 Copy the executable alone for a clean setup. A new launch still starts
 with Division in Real time. Save a session to keep machine state.
 
 **View → Toolbar** shows Run, Stop, Step, Printer, Drives, Debugger and
 Help below the drawing. **View → Animations** toggles the lamp fade,
-needle movement and tape motion. **View → Mechanical sounds** adds
+needle movement, paper advance and tape motion. **View → Mechanical sounds** adds
 synthesized switches, relays, tape motion and printing. These illustrative
 effects start off. Without a compatible audio device the machine runs
 silently.
@@ -121,7 +144,10 @@ in Real time and five seconds in Slow or Fast. **Restore power** bypasses it.
 Open **View → Debugger** with **Ctrl+D**. The debugger observes the same
 machine as the console. Use F5 through F8 in either window. **Details**
 shows arithmetic and transfer state and explains the selected opcode.
-Register values, addresses and drum words are octal. A drum word can be
+After F7, the second status line briefly describes the completed
+instruction. Try [stepping 221345](docs/step.png) to see the branch
+destination. Transfer progress, warnings and breakpoint messages take
+priority. Register values, addresses and drum words are octal. A drum word can be
 data, so its instruction column shows a possible interpretation. The
 command register can differ from the raw word after modification or indexing.
 
@@ -187,6 +213,10 @@ console. Return from a guided example first.
 
 ## Guided examples
 
+A double outline and pointer mark the suggested key during an example.
+When zoomed in, choose **View → [Show recommended control](docs/recommended.png)** to bring it
+into view without operating it.
+
 Choose **Programs → Tutorials → Addition**. Load the tape with Shift+F5.
 At the first halt, press F7 five times. Follow the highlighted controls,
 then set inspection switches 12, 8 and 3 to read the sum at `4204`.
@@ -234,7 +264,9 @@ Press Shift+F5 after each selection.
 
 [View → Tape drives](docs/drives.png) shows each tape, its protection
 state and transfer progress. The two loop drawings are schematic.
-Watch the rollers and direction arrow during a transfer. The bar shows
+Watch the rollers and direction arrow during a transfer. The head shows
+`READ` for input, `REC` for recording or `>>` while seeking. Two bars
+mean paused. The bar shows
 transferred drum halves. A padlock indicates write protection. The small holes and hatching distinguish the two media and do
 not encode tape contents. On narrow displays `*MT` in the main status
 bar indicates an unsaved magnetic recording. Use File or the drive buttons to load, rewind or

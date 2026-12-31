@@ -43,5 +43,7 @@ void library_command(int id);
 void library_layout(int width, int y, int h);
 void library_update(void);
 int library_message(MSG *msg);
+int recommended_control(void);
+const char *control_purpose(int id);
 void guide_cue(HDC dc);
 #endif

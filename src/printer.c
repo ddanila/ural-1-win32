@@ -16,8 +16,33 @@ static Spool operator_roll = {.follow = 1}, example_roll;
 static Spool *roll = &operator_roll;
 static int saved_visible;
 static COLORREF paper_color;
-static int painting;
+static int painting, feed_offset;
 static HWND window, edit, footer, prev_button, next_button, follow_button;
+static DWORD feed_started;
+static void feed_position(int offset)
+{
+    RECT r;
+    if (offset == feed_offset || !edit)
+        return;
+    feed_offset = offset;
+    GetClientRect(edit, &r);
+    r.left += 16;
+    r.right -= 12;
+    r.top += offset;
+    painting = 1;
+    SendMessage(edit, EM_SETRECT, 0, (LPARAM)&r);
+    painting = 0;
+    InvalidateRect(window, NULL, FALSE);
+}
+void feed_tick(DWORD now)
+{
+    if (feed_offset) {
+        DWORD age = now - feed_started;
+        feed_position(animations && roll->follow && age < 144 && GetCapture() != edit
+                          ? (int)(144 - age) / 12
+                          : 0);
+    }
+}
 static HBRUSH sheet;
 static void format_number(char *s, uint64_t value, int decimal)
 {
@@ -182,9 +207,14 @@ static void stationery(HWND w, HDC dc)
             LineTo(dc, x + (side ? -22 : 22), 8);
         }
         x -= side ? 23 : 0;
-        for (row = first, y = 8; y + tm.tmHeight <= r.bottom; row++, y += tm.tmHeight) {
+        for (row = first, y = 8 + feed_offset; y + tm.tmHeight <= r.bottom;
+             row++, y += tm.tmHeight) {
             int k, mid = y + tm.tmHeight / 2;
             int edge = x + (side ? 17 : 7);
+            if (row % 32 == 0 && row) {
+                SetRect(&area, x, y + 1, x + 24, y + 2);
+                FillRect(dc, &area, GetSysColorBrush(COLOR_3DSHADOW));
+            }
             Ellipse(dc, edge - 3, mid - 3, edge + 4, mid + 4);
             for (k = 0; k < tm.tmHeight - 2; k += 4) {
                 int seam = x + (side ? 10 : 14);
@@ -217,6 +247,8 @@ static void stationery(HWND w, HDC dc)
                 arrow[2].y = mid + 5;
                 SelectObject(dc, GetStockObject(BLACK_BRUSH));
                 Polygon(dc, arrow, 3);
+                SetRect(&area, x + 14, mid - 5, x + 16, mid + 6);
+                FillRect(dc, &area, GetStockObject(BLACK_BRUSH));
                 SelectObject(dc, GetSysColorBrush(COLOR_BTNFACE));
             }
         }
@@ -273,7 +305,7 @@ static LRESULT CALLBACK paper_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     }
     case WM_GETMINMAXINFO:
-        ((MINMAXINFO *)lp)->ptMinTrackSize.x = 440;
+        ((MINMAXINFO *)lp)->ptMinTrackSize.x = 424;
         ((MINMAXINFO *)lp)->ptMinTrackSize.y = 164;
         return 0;
     case WM_CLOSE:
@@ -354,8 +386,10 @@ void print_view(int open)
     static int groups;
     int automatic = !open && !roll->opened && roll->count && !example.active;
     if (!roll->opened && roll->count) {
-        if (!example.active)
+        if (!example.active && workspace != RESEARCH)
             open = 1;
+        else if (workspace == RESEARCH && !*run.alert && !*dbg->hit)
+            message("Printer output ready. Ctrl+P shows the paper.");
         roll->opened = 1;
     }
     if (open && !window) {
@@ -427,6 +461,13 @@ void print_view(int open)
             caption();
         }
     }
+    if (!roll->follow)
+        feed_position(0);
+    else if (!open && animations && roll->count > roll->shown && IsWindowVisible(window) &&
+             !feed_offset) {
+        feed_started = GetTickCount();
+        feed_position(12);
+    }
     if ((open && (roll->follow || displayed != roll || !visible_rows)) ||
         (roll->follow && roll->count != roll->shown && IsWindowVisible(window)))
         refresh();
@@ -437,7 +478,7 @@ void print_view(int open)
     }
     previous = run.cpu.print_count;
     groups = run.cpu.count_groups;
-    if (open) {
+    if (open && open != PREPARE_VIEW) {
         if (!IsWindowVisible(window) || IsIconic(window))
             ShowWindow(window, automatic && view_show(V_PAPER) != SW_SHOWMAXIMIZED
                                    ? SW_SHOWNOACTIVATE
@@ -469,10 +510,12 @@ void switch_paper(int restore)
     if (window)
         ShowWindow(window, SW_HIDE);
     roll = restore ? &operator_roll : &example_roll;
+    feed_position(0);
     if (!restore) {
         roll->follow = 1;
         roll->opened = 0;
-    } else if (saved_visible) {
+    }
+    if (workspace == OPERATOR_DESK || (restore && saved_visible && workspace != RESEARCH)) {
         refresh();
         ShowWindow(window, SW_SHOWNOACTIVATE);
     }

@@ -50,6 +50,9 @@ def lamp(size, depth, kind):
                 color = steel if a+b < 0 else 8
             elif r > (size*3//4-3)**2:
                 color = ink
+            elif (u == 8 and 5 <= v <= 11 or v == 11 and 6 <= u <= 10
+                  or (u, v) in ((6, 7), (7, 6))):
+                color = ink
             elif (a+size//4)**2+(b+size//4)**2 <= (size//6)**2:
                 color = shine
             elif r > (size//2)**2 and a+b > 0:

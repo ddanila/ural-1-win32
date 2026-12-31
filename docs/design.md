@@ -193,7 +193,12 @@ pulses and noise and have no influence on emulation time or session files.
 
 F1 illustrations and the F2 magnifier share a clipped console drawing. The guide
 restores the desktop hit rectangles and lamp positions before returning.
-The search covers 212 controls, 161 lamps and eleven operating topics.
+The search covers 212 controls, 161 lamps and thirteen operating topics.
+F1 matches every query term against the title, transliteration and
+aliases. The hover popup reuses the control readings and operating
+notes. It appears after 700 ms and yields to entry, dragging and F2.
+Step summaries use the newest completed trace entry and current PC.
+The step must have advanced the trace before a summary can appear.
 The trace compares the selected instruction's two samples by XOR, with
 three marks per octal digit and four per hexadecimal flag digit.
 
@@ -208,10 +213,22 @@ created on demand. The debugger displays compact trace rows and uses
 the selected history entry for the comparison below them. Copy, export
 and recording retain the complete text format.
 
+The presentation keys `Workspace` (0 Console, 1 Operator, 2 Research),
+`Hints` (default 1) and `Introduction` (default 0, set on first launch)
+are optional. A preset saves floating window placements in memory before
+moving any tool. Exiting while tiled writes these floating rectangles
+and the preset number. Startup recomputes tiles from the current work
+area. Below 1024 × 640 usable pixels, windows remain independent.
+
+The printer timer moves the edit control’s formatting rectangle and paper
+gutters together over at most 144 ms. A burst shares one advance. The
+roll accepts output immediately and scrolling or selection suspends
+following. No animation offsets enter text exports or saved sessions.
+
 ## Verification
 
 Run `make check` from the repository root. The Watcom executable is a
-510,976-byte i386 Windows GUI program with subsystem version 4.0.
+522,240-byte i386 Windows GUI program with subsystem version 4.0.
 The audit checks all six icon sets in the executable at 16 and 32 pixels and both 4 and 8 bits per pixel.
 The import audit covers KERNEL32, USER32, GDI32 and COMDLG32. The
 object checks cover the CPU, session, storage, printer, sound, renderer and
@@ -225,9 +242,10 @@ window code. A physical 386 without an FPU remains untested.
 | Watcom example tests | 16 jobs, two tutorials, 16 byte-exact UTF-8 exports, injected failures and 24 session restores with unsaved tape and 300 lines of paper passed |
 | Watcom debugger and sessions | Decode, breakpoints, all 16 jobs with pauses, overlay mappings, 4,101-row recording, wraparound, failed recording, damaged files, paper and mid-transfer and division restores passed |
 | Wine debugger at all five resolutions | Debug example, pause at 0020, step to 0021 with listing follow, trace, rules and verified completion passed |
-| Wine layout tests | Settings round trip, off-screen window, invalid values, reset, unavailable INI, recent files, toolbar, confirmations, animation and F1 help in six views |
+| Wine layout tests | Tile bounds, compact record indicator, workspace restart, restored floating placement, settings round trip, off-screen window, invalid values, reset, unavailable INI, recent files, toolbar, confirmations, animation and F1 help in six views |
 | Watcom sound tests | Synthesized samples and bounded playback with 20,000 cues using a simulated output device |
 | Wine console input | Octal and signed entry, correction, cancel, running and transfer interlocks, wheel anchoring and preserved selection across lines 256–257 |
+| Windows 95 workspace tests | Operator, Research, magnetic seek, recording and playback at zone 0011, Division at 0016 and restored Operator after relaunch at 1024 × 768. Floating fallback and Division with printer at 640 × 480 |
 | Windows 95 under QEMU at both display settings | Entered 221345 and stepped to 1345, used F2, paused punched input and finished Division at 0016. Sound Blaster 16 output captured at 1024 × 768. Silent fallback verified at 640 × 480 |
 | Wine instrumented renderer | 32 resize and repaint cycles including four minimize and restore pairs, zero failed GDI releases and zero tracked objects left |
 | Windows 95 4.00.950, English at 640 × 480, 16 colors | Division, [perforation](win95.png), search, locate, toolbar, trace, canceled power-off and exit |

@@ -4,7 +4,7 @@ export WINEPREFIX="$PWD/build/smoke-wine" WINEARCH=win32 WINEDEBUG=-all
 if [[ $# == 0 ]]; then
     rm -f build/resources.txt
     build/reference build/host.bin
-    timeout 100 xvfb-run -a bash -ec '
+    timeout 100 xvfb-run -a -s '-screen 0 1024x768x24' bash -ec '
         wine32 build/compare.exe build/wat.bin
         cmp build/host.bin build/wat.bin
         wine32 build/operator.exe

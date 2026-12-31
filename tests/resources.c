@@ -161,7 +161,7 @@ static void manual_entry(HWND w)
     if (run.cpu.command != 0221345 || draft.width)
         errors++;
     command(w, STEP);
-    if (run.cpu.pc != 01345)
+    if (run.cpu.pc != 01345 || !strstr(run.note, "JMP 1345") || !strstr(run.note, "PC 1345"))
         errors++;
     memcpy(saved, run.panel.key, sizeof saved);
     command(w, TYPE_COMMAND);
@@ -246,6 +246,61 @@ static void paper_selection(HWND w)
     ShowWindow(paper, SW_HIDE);
     SetFocus(w);
 }
+static void workspace_test(HWND w)
+{
+    RECT initial, desk, tools, paper, area;
+    HWND printer = FindWindow("PrinterView", NULL), drives, debug;
+    unsigned pc = run.cpu.pc;
+    GetWindowRect(w, &initial);
+    SystemParametersInfo(SPI_GETWORKAREA, 0, &area, 0);
+    command(w, WS_OPERATOR);
+    if (area.right - area.left < 1024 || area.bottom - area.top < 640) {
+        if (workspace)
+            errors++;
+        return;
+    }
+    drives = FindWindow("TapeView", NULL);
+    GetWindowRect(w, &desk);
+    GetWindowRect(drives, &tools);
+    GetWindowRect(printer, &paper);
+    if (workspace != OPERATOR_DESK || !IsWindowVisible(drives) || !IsWindowVisible(printer) ||
+        desk.right != tools.left || tools.bottom != paper.top || paper.left != desk.right ||
+        paper.bottom != desk.bottom)
+        errors++;
+    /* At compact widths the record lamp must end before the right roller. */
+    {
+        HDC screen;
+        int right;
+        enum ural1_device device = run.cpu.device;
+        run.cpu.device = URAL1_RECORD;
+        drives_view(0);
+        UpdateWindow(drives);
+        GetClientRect(drives, &area);
+        right = area.right & ~1;
+        screen = GetDC(drives);
+        if (GetPixel(screen, right - 119, 210) != RGB(0, 0, 0) ||
+            GetPixel(screen, right - 74, 210) != RGB(255, 255, 255))
+            errors++;
+        ReleaseDC(drives, screen);
+        run.cpu.device = device;
+    }
+    command(w, WS_RESEARCH);
+    debug = FindWindow("UralInspector", NULL);
+    GetWindowRect(debug, &tools);
+    GetWindowRect(w, &desk);
+    if (!IsWindowVisible(debug) || IsWindowVisible(printer) || IsWindowVisible(drives) ||
+        desk.right != tools.left || desk.bottom != tools.bottom)
+        errors++;
+    ShowWindow(debug, SW_HIDE);
+    command(w, WS_REARRANGE);
+    if (!IsWindowVisible(debug))
+        errors++;
+    command(w, WS_CONSOLE);
+    GetWindowRect(w, &desk);
+    if (memcmp(&desk, &initial, sizeof desk) || workspace || run.cpu.pc != pc ||
+        IsWindowVisible(debug) || IsWindowVisible(printer))
+        errors++;
+}
 static void exercise(HWND window)
 {
     FILE *log;
@@ -255,6 +310,7 @@ static void exercise(HWND window)
     operator_tools(window);
     manual_entry(window);
     paper_selection(window);
+    workspace_test(window);
     if (group_focus(-1, 0) != DIGIT || group_focus(-1, 1) != WATCH || group_focus(47, 0) != 48 ||
         group_focus(48, 1) != DIGIT || group_focus(WATCH_RESET, 0) != DIGIT)
         errors++;

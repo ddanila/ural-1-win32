@@ -20,3 +20,32 @@ BEGIN
     PUSHBUTTON "&Locate on console", 56, 157, 186, 108, 15
     DEFPUSHBUTTON "Close", IDOK, 273, 186, 70, 15
 END
+
+60 DIALOG 0,0,292,191
+STYLE DS_MODALFRAME | DS_CENTER | WS_CAPTION | WS_SYSMENU | WS_POPUP
+CAPTION "About Ural-1"
+FONT 8, "MS Sans Serif"
+BEGIN
+    CONTROL "", 61, "STATIC", SS_OWNERDRAW, 8, 8, 276, 80
+    CTEXT "Ural-1 for Windows     /     Operator console 1957, No. 009", -1, 6, 94, 280, 11
+    CTEXT "Drawn from Smolnikov (1961), foldouts II.7 and II.8.", -1, 6, 109, 280, 11
+    CTEXT "Danila's Archive of Computing   |   dac-emulation", -1, 6, 124, 280, 11
+    CTEXT "Built with Open Watcom 2. See NOTICE.md for credits.", -1, 6, 139, 280, 11
+    PUSHBUTTON "&Operating instructions", 62, 8, 165, 104, 18
+    DEFPUSHBUTTON "Close", IDOK, 224, 165, 60, 18
+END
+63 DIALOG 0,0,306,211
+STYLE DS_MODALFRAME | DS_CENTER | WS_CAPTION | WS_SYSMENU | WS_POPUP
+CAPTION "Getting started with Ural-1"
+FONT 8, "MS Sans Serif"
+BEGIN
+    GROUPBOX "First calculation", -1, 8, 6, 290, 57
+    LTEXT "Division is mounted at startup. Press Shift+F5 to load and run it. After 19.820 seconds of machine time, look for 320000000000 on the printer. Ctrl+P shows the paper.", -1, 17, 20, 271, 39
+    GROUPBOX "Explore the desk", -1, 8, 68, 290, 111
+    LTEXT "Point at a control for an English hint. F2 magnifies the lettering. F6 stops the machine. F7 steps one instruction.", -1, 17, 81, 271, 22
+    LTEXT "While stopped, use Ctrl+K for a command or Ctrl+N for a number. Type octal digits and press Enter to transfer.", -1, 17, 105, 271, 22
+    LTEXT "Open Programs for guided lessons and the software library. Return to console restores your own session.", -1, 17, 129, 271, 22
+    LTEXT "Ctrl+D opens the debugger. View > Workspace arranges the console with the printer and drives or with the debugger.", -1, 17, 153, 271, 22
+    PUSHBUTTON "&Operating instructions", 62, 8, 186, 104, 18
+    DEFPUSHBUTTON "Close", IDOK, 238, 186, 60, 18
+END

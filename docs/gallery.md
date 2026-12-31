@@ -11,6 +11,23 @@ Here the lens shows the initial start and reset buttons.
 
 ![Magnified transport buttons](magnifier.png)
 
+## Working beside the console
+
+The [Operator workspace](operator.png) shows both transports and the
+paper while the punched tape is paused. The [Research workspace](research.png)
+keeps the debugger visible when a job prints. Select Trace for the
+[register comparison](workspace-trace.png).
+
+![Operator workspace with a paused transfer](operator.png)
+
+The [recording indicator](recording.png) marks a write to magnetic
+tape. The [playback example](playback.png) uses that recording
+and leaves both results visible on the paper.
+
+Open [Getting started](intro.png) for the controls used on a first run.
+Compare an [English hover hint](hint.png), an [F7 branch explanation](step.png)
+and the [engraved plate in About](about.png).
+
 ## Reading the drawings
 
 The signal panel follows Smolnikov (1961), foldout II.7, scan M329.
@@ -64,6 +81,11 @@ choose **Locate on console**. The [context menu](context.png) can copy
 the whole counter. The [optional toolbar](toolbar.png) sits below the desk.
 
 ## Windows 95
+
+See [Operator](win95-operator.png) and [Research](win95-research.png)
+on an English Windows 95 desktop with 256 colors.
+Compare [seeking](win95-seek.png), [recording](win95-record.png) and
+[playback](win95-read.png) on zone 0011. F8 advances one tact at a time.
 
 Compare [keyboard entry at 640 × 480](win95-entry.png) with the
 [magnifier at 1024 × 768](win95-magnifier.png). Both use the same

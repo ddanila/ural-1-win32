@@ -6,6 +6,20 @@ static RECT defaults[VIEW_COUNT];
 static int maximized[VIEW_COUNT];
 static char ini[MAX_PATH];
 static int reset;
+int workspace;
+static WINDOWPLACEMENT manual[VIEW_COUNT];
+static void save_floating(int id)
+{
+    HWND w = windows[id];
+    if (manual[id].length)
+        return;
+    manual[id].length = sizeof(WINDOWPLACEMENT);
+    if (!GetWindowPlacement(w, &manual[id]))
+        manual[id].length = 0;
+    else if (!IsWindowVisible(w))
+        manual[id].showCmd = SW_HIDE;
+}
+static int managed(int i) { return i == V_DESK || i == V_PAPER || i == V_DRIVES || i == V_DEBUG; }
 static const char section[] = "View";
 int pref_read(const char *key, int fallback, int low, int high)
 {
@@ -91,7 +105,7 @@ void views_init(void)
 }
 static void position(int id, int restore)
 {
-    static const int mw[] = {600, 440, 534, 600, 600, 635}, mh[] = {400, 164, 310, 300, 300, 390};
+    static const int mw[] = {600, 424, 534, 600, 600, 424}, mh[] = {400, 164, 310, 300, 300, 390};
     RECT area, r = defaults[id];
     int x = r.left, y = r.top, w = r.right - x, h = r.bottom - y, m = id == V_DESK;
     char buf[100], extra;
@@ -123,22 +137,87 @@ void view_attach(HWND w, int id)
     windows[id] = w;
     GetWindowRect(w, &defaults[id]);
     position(id, 1);
+    if (workspace && managed(id))
+        save_floating(id);
 }
-int view_show(int id) { return maximized[id] ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL; }
+static void tile(int id, int x, int y, int width, int height)
+{
+    HWND w = windows[id];
+    if (IsZoomed(w) || IsIconic(w))
+        ShowWindow(w, SW_RESTORE);
+    MoveWindow(w, x, y, width, height, TRUE);
+    ShowWindow(w, SW_SHOWNOACTIVATE);
+}
+/* Save the floating layout just once, including windows opened between presets. */
+int arrange_workspace(int mode)
+{
+    RECT a;
+    int i, width, height, right, x;
+    if (!SystemParametersInfo(SPI_GETWORKAREA, 0, &a, 0))
+        SetRect(&a, 0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
+    width = a.right - a.left;
+    height = a.bottom - a.top;
+    if (mode && (width < 1024 || height < 640 ||
+                 (mode == OPERATOR_DESK && (!windows[V_DRIVES] || !windows[V_PAPER])) ||
+                 (mode == RESEARCH && !windows[V_DEBUG]))) {
+        if (workspace)
+            arrange_workspace(FLOATING);
+        return 0;
+    }
+    for (i = 0; i < VIEW_COUNT; i++)
+        if (managed(i) && windows[i]) {
+            HWND w = windows[i];
+            if (mode)
+                save_floating(i);
+            if (!mode && manual[i].length) {
+                SetWindowPlacement(w, &manual[i]);
+                if (manual[i].showCmd == SW_HIDE)
+                    ShowWindow(w, SW_HIDE);
+                manual[i].length = 0;
+            }
+        }
+    workspace = mode;
+    if (!mode)
+        return 1;
+    right = min(width - 600, mode == OPERATOR_DESK ? 534 : min(760, max(424, width * 42 / 100)));
+    x = a.right - right;
+    tile(V_DESK, a.left, a.top, width - right, height);
+    if (mode == OPERATOR_DESK) {
+        if (windows[V_DEBUG])
+            ShowWindow(windows[V_DEBUG], SW_HIDE);
+        tile(V_DRIVES, x, a.top, right, 398);
+        tile(V_PAPER, x, a.top + 398, right, height - 398);
+    } else {
+        if (windows[V_DRIVES])
+            ShowWindow(windows[V_DRIVES], SW_HIDE);
+        if (windows[V_PAPER])
+            ShowWindow(windows[V_PAPER], SW_HIDE);
+        tile(V_DEBUG, x, a.top, right, height);
+    }
+    return 1;
+}
+int view_show(int id)
+{
+    return (!workspace || !managed(id)) && maximized[id] ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL;
+}
 void views_save(void)
 {
     int i;
     if (!ini[0])
         return;
+    pref_write("Workspace", workspace);
     for (i = 0; i < VIEW_COUNT; i++) {
         WINDOWPLACEMENT wp;
         char buf[100];
         RECT r;
         wp.length = sizeof wp;
         if (windows[i] && GetWindowPlacement(windows[i], &wp)) {
+            if (manual[i].length)
+                wp = manual[i];
             r = wp.rcNormalPosition;
             sprintf(buf, "%ld,%ld,%ld,%ld,%d", r.left, r.top, r.right - r.left, r.bottom - r.top,
-                    !!IsZoomed(windows[i]) || !!(wp.flags & WPF_RESTORETOMAXIMIZED));
+                    wp.showCmd == SW_SHOWMAXIMIZED || (wp.showCmd == SW_HIDE && maximized[i]) ||
+                        !!(wp.flags & WPF_RESTORETOMAXIMIZED));
         } else if (reset || !GetPrivateProfileString(section, names[i], "", buf, sizeof buf, ini))
             continue;
         store(names[i], buf);
@@ -158,6 +237,7 @@ void views_save(void)
 void views_reset(void)
 {
     int i;
+    arrange_workspace(FLOATING);
     reset = 1;
     for (i = 0; i < VIEW_COUNT; i++)
         if (windows[i]) {

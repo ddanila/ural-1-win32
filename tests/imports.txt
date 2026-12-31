@@ -145,6 +145,7 @@ SetStdHandle
 SetTextColor
 SetTimer
 SetUnhandledExceptionFilter
+SetWindowPlacement
 SetWindowTextA
 ShowScrollBar
 ShowWindow

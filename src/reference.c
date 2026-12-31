@@ -66,6 +66,16 @@ static const struct {
      "pointer without blocking clicks. Use the wheel to zoom around the pointer or press 1 for "
      "actual size. Press 0 to fit the desk.",
      DIAL1},
+    {"Workspace arrangements",
+     "View > Workspace places the console beside the printer and tape drives (Operator) or "
+     "the debugger (Research). You need 1024 x 640 usable pixels. Rearrange restores the tiles. "
+     "Console returns to your floating windows. Ctrl+P opens paper in Research.",
+     PRINT_SUM},
+    {"Hints and lessons",
+     "View > Control hints shows English explanations after a short hover. F2 hides hints "
+     "while magnifying. During a lesson choose View > Show recommended control to find the "
+     "highlighted key. F7 reports the last completed instruction on the operator desk.",
+     STEP},
     {"Mechanical sounds",
      "View > Mechanical sounds enables synthesized switches, relays, tape motion and printing. "
      "These effects are illustrative. With no compatible wave output device the machine runs "
@@ -205,7 +215,7 @@ static void describe(int id, char *title, char *hint)
         sprintf(title + strlen(title), " bit %02d", n - base + 1);
     }
 }
-static const char *purpose(int id)
+const char *control_purpose(int id)
 {
     if (id < SIGN_PLUS)
         return "Choose one octal digit per column. Transfer the bank with the lower side key.";
@@ -255,11 +265,47 @@ static void select_row(HWND w)
         int id = selected - TOPICS;
         describe(id, title, hint);
         transliterate(inscription(id), latin);
-        sprintf(body, "%s\r\n%s\r\n\r\n%s", hint, latin, purpose(id));
+        sprintf(body, "%s\r\n%s\r\n\r\n%s", hint, latin, control_purpose(id));
     }
     SetDlgItemText(w, NOTES, body);
     EnableWindow(GetDlgItem(w, LOCATE), selected >= 0);
     InvalidateRect(GetDlgItem(w, DETAIL), NULL, TRUE);
+}
+/* The visible titles stay short. Include aliases in the search index only. */
+static const char *aliases(int id)
+{
+    if (id == INITIAL)
+        return "BOOT LOAD STARTUP PUNCH";
+    if (id == RESET)
+        return "RESTART CLEAR";
+    if (id == STEP)
+        return "NEXT INSTRUCTION F7";
+    if (id == RUN)
+        return "CONTINUE RESUME START";
+    if (id == STOP_KEY)
+        return "HALT PAUSE";
+    if (id == PRINT_SUM)
+        return "PRINT SUM ACCUMULATOR PAPER";
+    if (id >= POWER && id < DRUM_LOCK)
+        return "SUPPLY POWER";
+    if (id < SIGN_PLUS)
+        return "OCTAL KEYBOARD ENTRY";
+    if (id >= INSPECT && id < DIAL1)
+        return "MEMORY STORAGE";
+    if (id >= CONTROLS && id < CONTROLS + REG)
+        return "ACCUMULATOR SUM SUMMATOR";
+    if (id >= CONTROLS + PC && id < CONTROLS + COMMAND)
+        return "PC PROGRAM COUNTER SCHETCHIK SCHYOTCHIK";
+    return "";
+}
+static int matches(const char *line, const char *query)
+{
+    char words[96], *word;
+    strcpy(words, query);
+    for (word = strtok(words, " \t"); word; word = strtok(NULL, " \t"))
+        if (!strstr(line, word))
+            return 0;
+    return 1;
 }
 static void filter(HWND w, int initial)
 {
@@ -279,10 +325,10 @@ static void filter(HWND w, int initial)
             int id = i - TOPICS;
             describe(id, title, hint);
             transliterate(inscription(id), latin);
-            sprintf(line, "%s %s", title, latin);
+            sprintf(line, "%s %s %s", title, latin, aliases(id));
         }
         CharUpper(line);
-        if (!strstr(line, query))
+        if (!matches(line, query))
             continue;
         row = SendMessage(list, LB_ADDSTRING, 0, (LPARAM)title);
         if (row >= 0) {

@@ -38,6 +38,26 @@ sleep .4
 finish
 grep -q '^Zoom=0' "$ini"
 grep -Eq '^Console=.*,1' "$ini"
+# Presets must not overwrite the saved floating placement.
+grep '^Console=' "$ini" >"$dir/floating"
+start
+xdotool key --delay 100 alt+v h alt+v w o
+timeout 6 xdotool search --onlyvisible --sync --name '^Tape drives$' >/dev/null
+finish
+grep -q '^Workspace=1' "$ini"
+grep -q '^Hints=0' "$ini"
+grep -q '^Introduction=1' "$ini"
+grep '^Console=' "$ini" | cmp "$dir/floating" -
+start
+timeout 6 xdotool search --onlyvisible --sync --name '^Tape drives$' >/dev/null
+xdotool key --delay 100 alt+v w r
+timeout 6 xdotool search --onlyvisible --sync --name '^Ural-1 Debugger$' >/dev/null
+if xdotool search --onlyvisible --name '^Tape drives$' >/dev/null; then exit 1; fi
+xdotool key --delay 100 alt+v w a alt+v w c
+finish
+grep -q '^Workspace=0' "$ini"
+grep '^Console=' "$ini" | cmp "$dir/floating" -
+echo 'Operator and Research arrangements, startup and floating layout restore passed'
 # Reopen every floating window repeatedly, checking keyboard focus after help.
 start
 for cycle in 1 2 3; do

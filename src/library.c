@@ -656,12 +656,52 @@ static void surround(HDC dc, RECT r)
     InflateRect(&r, 3, 3);
     FrameRect(dc, &r, GetSysColorBrush(COLOR_HIGHLIGHT));
 }
+int recommended_control(void)
+{
+    int i;
+    if (!example.active)
+        return -1;
+    if (example.outcome == ACTIVE)
+        return suggested();
+    if (example.outcome == VERIFIED && example.id == ADD_LESSON)
+        for (i = 0; i < 12; i++)
+            if ((run.cpu.control_address ^ 04204) & (1 << i))
+                return INSPECT + i;
+    return -1;
+}
 void guide_cue(HDC dc)
 {
     RECT r;
     int i;
-    if (!example.active || example.id < WORKS)
+    int target = recommended_control();
+    if (!example.active)
         return;
+    if (target >= 0) {
+        POINT marker[3];
+        HGDIOBJ old;
+        int x, y;
+        r = hits[target];
+        surround(dc, r);
+        InflateRect(&r, 5, 5);
+        FrameRect(dc, &r, GetSysColorBrush(COLOR_HIGHLIGHT));
+        x = (r.left + r.right) / 2;
+        y = r.top - 2;
+        marker[0].x = x - 4;
+        marker[1].x = x + 4;
+        marker[2].x = x;
+        marker[0].y = marker[1].y = y - 6;
+        marker[2].y = y;
+        old = SelectObject(dc, GetSysColorBrush(COLOR_HIGHLIGHT));
+        Polygon(dc, marker, 3);
+        SelectObject(dc, old);
+    }
+    if (example.id < WORKS) {
+        if (example.outcome == VERIFIED) {
+            UnionRect(&r, lenses + PC, lenses + COMMAND - 1);
+            surround(dc, r);
+        }
+        return;
+    }
     if (example.outcome == VERIFIED && example.id == ADD_LESSON) {
         for (i = 0; i < 12; i++)
             if ((run.cpu.control_address ^ 04204) & (1 << i))
@@ -669,7 +709,7 @@ void guide_cue(HDC dc)
         UnionRect(&r, lenses + CONTROL, lenses + CONTROL + 1);
         surround(dc, r);
     } else if (example.outcome == ACTIVE) {
-        surround(dc, hits[suggested()]);
+
         if (example.loaded) {
             UnionRect(&r, lenses + SUM, lenses + SUM + 3);
             surround(dc, r);

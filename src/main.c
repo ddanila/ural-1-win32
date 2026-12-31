@@ -4,12 +4,27 @@ static ConsoleState shown;
 static int zoom, page[2], offset[2], extent[2], dirty = 1;
 static int lens = -1;
 static POINT parked;
-static int locating;
+static int locating, hints = 1, intro_seen;
+static HWND tip;
+static DWORD hover_since;
+static void hide_hint(void)
+{
+    hover_since = GetTickCount();
+    if (tip && IsWindowVisible(tip))
+        ShowWindow(tip, SW_HIDE);
+}
 static int hover = -1, focus_key = -1, pressed = -1, status = 1, suspended;
 static DWORD frame;
 static HDC cache;
 static HBITMAP image, original;
 enum {
+    WS_CONSOLE = 1180,
+    WS_OPERATOR,
+    WS_RESEARCH,
+    WS_REARRANGE,
+    HINTS,
+    INTRO,
+    RECOMMEND,
     SOUND = 1196,
     TYPE_COMMAND,
     TYPE_NUMBER,
@@ -465,6 +480,56 @@ static void change_focus(HWND w, int reverse)
     hover = lens = -1;
     InvalidateRect(w, NULL, FALSE);
 }
+static void hint_tick(HWND w, DWORD now)
+{
+    POINT pt;
+    RECT area, box;
+    HDC dc;
+    HGDIOBJ font;
+    char value[256], text[512];
+    int width, height, id = hover >= 0 ? hover : lens >= 0 ? CONTROLS + lens : -1;
+    if (!hints || id < 0 || locating || magnify || draft.width || GetCapture() || GetFocus() != w ||
+        !GetCursorPos(&pt) || WindowFromPoint(pt) != w) {
+        hide_hint();
+        return;
+    }
+    if (now - hover_since < 700 || (tip && IsWindowVisible(tip) && now - hover_since < 950))
+        return;
+    hover_since = now - 700;
+    if (!tip) {
+        tip = CreateWindow("STATIC", "", WS_POPUP | WS_BORDER | SS_LEFT | SS_NOPREFIX, 0, 0, 1, 1,
+                           w, NULL, GetModuleHandle(NULL), NULL);
+        if (!tip)
+            return;
+        SendMessage(tip, WM_SETFONT, (WPARAM)GetStockObject(DEFAULT_GUI_FONT), FALSE);
+    }
+    if (id < CONTROLS)
+        control_hint(id, value);
+    else
+        lamp_hint(id - CONTROLS, value);
+    sprintf(text, "%s\r\n%s", value, control_purpose(id));
+    if (IsWindowVisible(tip)) {
+        char old[512];
+        GetWindowText(tip, old, sizeof old);
+        if (!strcmp(old, text))
+            return;
+    }
+    if (!SystemParametersInfo(SPI_GETWORKAREA, 0, &area, 0))
+        SetRect(&area, 0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
+    dc = GetDC(tip);
+    font = SelectObject(dc, GetStockObject(DEFAULT_GUI_FONT));
+    SetRect(&box, 0, 0, 300, 0);
+    DrawText(dc, text, -1, &box, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX);
+    SelectObject(dc, font);
+    ReleaseDC(tip, dc);
+    width = 310;
+    height = box.bottom + 6;
+    MoveWindow(tip, max(area.left, min(pt.x + 12, area.right - width)),
+               pt.y + 22 + height > area.bottom ? max(area.top, pt.y - height - 6) : pt.y + 22,
+               width, height, TRUE);
+    SetWindowText(tip, text);
+    ShowWindow(tip, SW_SHOWNOACTIVATE);
+}
 static void menus(HWND w)
 {
     HMENU menu = GetMenu(w);
@@ -474,6 +539,12 @@ static void menus(HWND w)
 #define CHECK(id, flag) CheckMenuItem(menu, id, MF_BYCOMMAND | ((flag) ? MF_CHECKED : 0))
     EnableMenuItem(menu, TYPE_COMMAND, MF_BYCOMMAND | (can_type(0) ? MF_ENABLED : MF_GRAYED));
     EnableMenuItem(menu, TYPE_NUMBER, MF_BYCOMMAND | (can_type(1) ? MF_ENABLED : MF_GRAYED));
+    CHECK(HINTS, hints);
+    EnableMenuItem(menu, WS_REARRANGE, MF_BYCOMMAND | (workspace ? MF_ENABLED : MF_GRAYED));
+    EnableMenuItem(menu, RECOMMEND,
+                   MF_BYCOMMAND | (recommended_control() < 0 ? MF_GRAYED : MF_ENABLED));
+    for (i = 0; i < 3; i++)
+        CHECK(WS_CONSOLE + i, workspace == i);
     CHECK(STATUS, status);
     CHECK(SOUND, sound_enabled());
     CHECK(TOOLBAR, toolbar);
@@ -718,10 +789,70 @@ static const char *risk(int id)
         return "Interrupt the current tape transfer?";
     return NULL;
 }
+static BOOL CALLBACK welcome(HWND w, UINT msg, WPARAM wp, LPARAM lp)
+{
+    if (msg == WM_INITDIALOG) {
+        SendMessage(w, WM_SETICON, ICON_SMALL,
+                    (LPARAM)LoadIcon(GetModuleHandle(NULL), MAKEINTRESOURCE(1)));
+        return TRUE;
+    }
+    if (msg == WM_DRAWITEM && wp == 61) {
+        DRAWITEMSTRUCT *d = (DRAWITEMSTRUCT *)lp;
+        int scale = min(d->rcItem.right * WIDTH / 262, d->rcItem.bottom * WIDTH / 104);
+        detail_view(d->hDC, &d->rcItem, scale, 910 * scale / WIDTH, 629 * scale / WIDTH, &shown,
+                    -1);
+        return TRUE;
+    }
+    if (msg == WM_COMMAND && (LOWORD(wp) == IDOK || LOWORD(wp) == IDCANCEL || LOWORD(wp) == 62)) {
+        EndDialog(w, LOWORD(wp));
+        return TRUE;
+    }
+    return FALSE;
+}
+static void choose_workspace(HWND w, int mode)
+{
+    if (mode == OPERATOR_DESK) {
+        drives_view(PREPARE_VIEW);
+        print_view(PREPARE_VIEW);
+    }
+    if (mode == RESEARCH)
+        debugger(PREPARE_VIEW);
+    if (!arrange_workspace(mode))
+        message("Tiling unavailable. Allow 1024 x 640 usable pixels or open tools separately from "
+                "View.");
+    SetForegroundWindow(w);
+    SetFocus(w);
+}
+static void explain_step(unsigned before)
+{
+    char text[256], result[64], cmd[40], a[16];
+    const char *description;
+    Entry *e;
+    if (*run.alert || *dbg->hit || *recovery() || run.cpu.device || !dbg->count ||
+        before == dbg->total || (example.active && example.outcome != ACTIVE))
+        return;
+    e = history(dbg->count - 1);
+    decode(cmd, e->cmd);
+    description = strstr(descriptions[(e->cmd >> 12) & 037], "| ");
+    if (e->writes)
+        sprintf(result, "wrote %04o-%04o", e->first, e->last);
+    else if (e->output)
+        strcpy(result, e->output == URAL1_FEED ? "paper advanced" : "printed");
+    else if (e->before.s != e->after.s) {
+        octal(a, e->after.s, 13);
+        sprintf(result, "S %s", a);
+    } else
+        sprintf(result, "PC %04o", run.cpu.pc);
+    sprintf(text, "%04o  %s   %.65s   |   %s", e->pc, cmd, description ? description + 2 : "",
+            result);
+    message(text);
+}
 static void command(HWND w, int id)
 {
     int size = extent[0] * 100 / WIDTH;
     const char *question = risk(id);
+    unsigned before = dbg->total;
+    hide_hint();
     if (id != MAGNIFY)
         cancel_entry(w);
     if (question) {
@@ -750,6 +881,18 @@ static void command(HWND w, int id)
     run.note[0] = 0;
     hover = lens = -1;
     switch (id) {
+    case HINTS:
+        hints = !hints;
+        break;
+    case RECOMMEND:
+        center_item(w, recommended_control(), 0);
+        break;
+    case WS_CONSOLE:
+    case WS_OPERATOR:
+    case WS_RESEARCH:
+    case WS_REARRANGE:
+        choose_workspace(w, id == WS_REARRANGE ? workspace : id - WS_CONSOLE);
+        break;
     case REMEMBER:
         keep_history = !keep_history;
         if (keep_history)
@@ -803,6 +946,7 @@ static void command(HWND w, int id)
         library_command(id);
         break;
     case RESET_LAYOUT:
+        hints = 1;
         zoom = toolbar = magnify = 0;
         status = 1;
         focus_key = -1;
@@ -846,15 +990,14 @@ static void command(HWND w, int id)
     case EXIT_APP:
         SendMessage(w, WM_CLOSE, 0, 0);
         return;
+    case INTRO:
     case ABOUT:
-        MessageBox(w,
-                   "Ural-1 for Windows\nOperator console, 1957    No. 009\n\n"
-                   "Drawn from Smolnikov (1961), figures II.7 and II.8.\n"
-                   "Danila's Archive of Computing   |   dac-emulation\n"
-                   "Built with Open Watcom 2. See NOTICE.md for credits.\nView > Reset layout "
-                   "restores the default windows.\n\n"
-                   "Press F1 for operating instructions.",
-                   "About Ural-1", MB_OK | MB_ICONINFORMATION);
+        suspended++;
+        if (DialogBox(GetModuleHandle(NULL), MAKEINTRESOURCE(id == ABOUT ? 60 : 63), w, welcome) ==
+            62)
+            explain(w, V_DESK);
+        suspended--;
+        run.last_ms = GetTickCount();
         break;
     case HELP:
         explain(w, example.active ? V_LIBRARY : V_DESK);
@@ -874,6 +1017,8 @@ static void command(HWND w, int id)
                                     : SND_KEY);
             }
             action(id, GetTickCount());
+            if (id == STEP)
+                explain_step(before);
         }
     }
     display(w, GetTickCount());
@@ -1011,6 +1156,10 @@ static LRESULT CALLBACK window_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
 {
     int id;
     DWORD now;
+    if (msg == WM_MOUSEMOVE || msg == WM_LBUTTONDOWN || msg == WM_KEYDOWN || msg == WM_KILLFOCUS ||
+        msg == WM_ENTERMENULOOP || msg == WM_ENTERSIZEMOVE || msg == WM_CONTEXTMENU ||
+        msg == WM_SIZE || msg == 0x020A)
+        hide_hint();
     if (msg == 0x020A || (old_wheel && msg == old_wheel)) {
         POINT pt;
         pt.x = (short)LOWORD(lp);
@@ -1022,6 +1171,13 @@ static LRESULT CALLBACK window_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     }
     switch (msg) {
+    case WM_CTLCOLORSTATIC:
+        if (tip && (HWND)lp == tip) {
+            SetTextColor((HDC)wp, GetSysColor(COLOR_INFOTEXT));
+            SetBkColor((HDC)wp, GetSysColor(COLOR_INFOBK));
+            return (LRESULT)GetSysColorBrush(COLOR_INFOBK);
+        }
+        break;
     case WM_GETMINMAXINFO:
         ((MINMAXINFO *)lp)->ptMinTrackSize.x = 600;
         ((MINMAXINFO *)lp)->ptMinTrackSize.y = 400;
@@ -1036,6 +1192,8 @@ static LRESULT CALLBACK window_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     case WM_SYSCOLORCHANGE:
     case WM_DISPLAYCHANGE:
+        if (workspace && msg == WM_DISPLAYCHANGE)
+            choose_workspace(w, workspace);
         release();
         layout(w);
         return 0;
@@ -1063,8 +1221,10 @@ static LRESULT CALLBACK window_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
                 InvalidateRect(w, NULL, FALSE);
             }
         }
+        hint_tick(w, now);
         advance(now);
         sound_tick();
+        feed_tick(now);
         if (now - frame >= (run.cpu.stop ? 125UL : 50UL)) {
             frame = now;
             display(w, now);
@@ -1211,6 +1371,8 @@ static LRESULT CALLBACK window_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
                        MB_YESNO | MB_ICONQUESTION) != IDYES)
             return 0;
         if (safe_to_close()) {
+            pref_write("Hints", hints);
+            pref_write("Introduction", intro_seen);
             pref_write("Sounds", sound_enabled());
             pref_write("Toolbar", toolbar);
             pref_write("Confirm", guard);
@@ -1307,9 +1469,19 @@ static HMENU menu_bar(void)
         ITEM(PROGRAM + i, b);
     }
     MENU("&View");
+    {
+        HMENU choices = CreatePopupMenu();
+        AppendMenu(choices, MF_STRING, WS_CONSOLE, "&Console");
+        AppendMenu(choices, MF_STRING, WS_OPERATOR, "&Operator");
+        AppendMenu(choices, MF_STRING, WS_RESEARCH, "&Research");
+        AppendMenu(choices, MF_STRING, WS_REARRANGE, "Re&arrange workspace");
+        AppendMenu(sub, MF_POPUP, (UINT)choices, "&Workspace");
+    }
     ITEM(PAPER, "&Printer\tCtrl+P");
     ITEM(DEBUGGER, "&Debugger...\tCtrl+D");
     ITEM(DRIVES, "&Tape drives");
+    ITEM(HINTS, "Control &hints");
+    ITEM(RECOMMEND, "Show recommended &control");
     ITEM(MAGNIFY, "&Magnifier\tF2");
     ITEM(TOOLBAR, "Tool&bar");
     ITEM(SOUND, "Mechanical so&unds");
@@ -1324,6 +1496,7 @@ static HMENU menu_bar(void)
     ITEM(RESET_LAYOUT, "&Reset layout");
     MENU("&Help");
     ITEM(HELP, "&Operating instructions\tF1");
+    ITEM(INTRO, "&Getting started...");
     ITEM(ABOUT, "&About Ural-1...");
     return bar;
 }
@@ -1349,6 +1522,8 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPSTR args, int show)
     desk_window = w;
     old_wheel = RegisterWindowMessage("MSWHEEL_ROLLMSG");
     views_init();
+    hints = pref_read("Hints", 1, 0, 1);
+    intro_seen = pref_read("Introduction", 0, 0, 1);
     toolbar = pref_read("Toolbar", 0, 0, 1);
     animations = pref_read("Animations", 1, 0, 1);
     guard = pref_read("Confirm", 0, 0, 1);
@@ -1364,6 +1539,10 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPSTR args, int show)
         return 1;
     project(GetTickCount());
     paper_preferences(0);
+    if (!intro_seen) {
+        message("Ready. Shift+F5 runs Division. Help > Getting started for a tour. Esc dismisses.");
+        intro_seen = 1;
+    }
     if (pref_read("Sounds", 0, 0, 1) && !sound_open())
         message("Audio unavailable. Mechanical sounds are off.");
     ShowWindow(w, show == SW_SHOWMINIMIZED ? show : view_show(V_DESK));
@@ -1371,6 +1550,11 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPSTR args, int show)
     if (zoom) {
         scroll(w, 0, SB_THUMBPOSITION, pref_read("Left", offset[0], 0, 7200));
         scroll(w, 1, SB_THUMBPOSITION, pref_read("Top", offset[1], 0, 4320));
+    }
+    {
+        int initial = pref_read("Workspace", 0, 0, 2);
+        if (initial)
+            choose_workspace(w, initial);
     }
     UpdateWindow(w);
     while (GetMessage(&msg, NULL, 0, 0) > 0) {

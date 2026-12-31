@@ -198,11 +198,19 @@ static void clock_face(int x, int y)
     if (scale >= 1300)
         ring(x, y, 53);
     ring(x, y, 49);
+    if (scale >= 2200) {
+        ring(x, y, 60);
+        for (i = 0; i < 60; i += 5)
+            disk(x + sx(i, 45), y + sy(i, 45), 1, ink);
+    }
     for (i = 0; i < 60; i++) {
         if (scale >= 1350 || i % 5 == 0)
             spoke(x, y, i, 48, i % 5 ? 46 : 42);
-        if (i % 5 == 0 && i != 30 && (scale >= 980 || i % 15 == 0))
-            number(x + sx(i, 36), y + sy(i, 36) - 5, i ? i / 5 : 12);
+        if (i % 5 == 0 && i != 30 && (scale >= 980 || i % 15 == 0)) {
+            char num[4];
+            wsprintfA(num, "%d", i ? i / 5 : 12);
+            label(x + sx(i, 36), y + sy(i, 36) - 5, 10, 8, num);
+        }
     }
     ring(x, y + 27, 14);
     if (scale >= WIDTH)
@@ -255,6 +263,10 @@ static void lens_face(int x, int y, int id)
             disk(x, y - 1, 9, lit);
             disk(x - 2, y - 3, 5, shades[1]);
             disk(x, y, 3, lit);
+        }
+        if (scale >= 1450) {
+            disk(x + 3, y + 6, 2, tint == lit ? shades[2] : glass);
+            disk(x - 5, y - 3, 3, GetStockObject(WHITE_BRUSH));
         }
         disk(x - 4, y - 4, 2, paper);
         if (scale >= 1750)
@@ -362,6 +374,11 @@ static void toggle(int x, int y, int id)
     lever[3] = lever[5] = tip * d;
     SelectObject(dc, display_state->key[id] ? ink : paper);
     polygon(x, y, lever, 4);
+    if (scale >= 1550 && display_state->key[id]) {
+        HGDIOBJ old = SelectObject(dc, GetStockObject(WHITE_PEN));
+        line(x - 2, y + d * 5, x - 3, y + d * (tip - 3));
+        SelectObject(dc, old);
+    }
     if (scale >= 1800 && tip == 18) {
         line(x - 4, y + 11 * d, x + 4, y + 11 * d);
         line(x - 4, y + 13 * d, x + 4, y + 13 * d);
@@ -394,6 +411,10 @@ static void button(int x, int y, int id)
     if (scale >= 1300 && !pushed) {
         line(x - 6, y + 10, x + 6, y + 10);
         line(x - 5, y + 11, x + 5, y + 11);
+    }
+    if (scale >= 1700 && !pushed) {
+        line(x - 9, y - 7, x - 5, y - 10);
+        line(x - 5, y - 10, x + 1, y - 11);
     }
     if (pushed || latch)
         line(x - 6, y + 6, x + 6, y + 6);
@@ -551,6 +572,9 @@ static void plate(void)
         line(802, 79, 842, 79);
         line(990, 79, 1017, 79);
         line(804, 115, 1015, 115);
+        line(794, 84, 1026, 84);
+        line(859, 144, 859, 155);
+        line(960, 144, 960, 155);
     }
     text(869, 73, "СССР");
     polygon(910, 78, star, 10);
@@ -597,13 +621,15 @@ static void keyboard(void)
                 if (scale < 1400)
                     line(x - 5, y + 8, x + 5, y + 8);
             }
+            if (scale >= 1600 && display_state->pressed == key)
+                ring(x, y - 1, 9);
             if (scale >= 1750 && !display_state->key[key] && display_state->pressed != key)
                 ring(x, y - 1, 7);
             {
                 char numeral[2];
                 numeral[0] = '7' - j;
                 numeral[1] = 0;
-                label(x, y - 5, scale < 1350 ? 9 : 10, 8, numeral);
+                label(x, y - 5, scale < 1180 ? 9 : 10, scale >= 1500 ? 9 : 8, numeral);
             }
             SelectObject(dc, normal_pen);
         }
