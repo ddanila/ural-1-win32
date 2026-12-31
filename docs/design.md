@@ -76,10 +76,35 @@ even a long job within legacy edit-control limits. Export includes all pages.
 If spooling fails, the machine pauses and keeps the remaining lines of that
 event available to Save all. Tear off resets the spool.
 
+## Software library
+
+The build checks the hashes of 17 DAC files and one reference file in
+`software/`. It packs repeated punched rows and stores only nonzero drum
+halves. It reconstructs the complete reference drum and checks its SHA-256
+against the DAC bundle before generating C data. No network, Python or
+external data is required at runtime.
+
+For a deliberate refresh, use sibling checkouts of `dac` and `ural-1` at
+the revisions in [software.py](../tools/software.py). Follow the research
+project's setup and run `make workloads` there. Run
+`python3 tools/software.py --import` here after creating `build/`.
+Review the new inputs and digests before committing.
+
+The browser groups four standard routines, one PFK loader, three Era jobs,
+three applications and five exercises among 105 catalogue entries.
+A guide moves the stopped session aside and uses separate media and paper.
+On return, the session's wall-clock timers shift by the time spent away.
+The native C checks compare the halt, tact count, PC, S, R, overflow,
+all 2,048 drum halves and ordered output. The translator also checks its
+halt and each recorded zone and half before reloading the actual output
+in the research project's paired UMT format. The final summaries display
+the catalogue interpretation of the verified state. The original catalogue
+records model disagreements for `lib-sincos`, `lib-tan` and `linear`.
+
 ## Verification
 
 Run `make check` from the repository root. The Watcom executable is a
-126,464-byte i386 Windows GUI program with subsystem version 4.0.
+352,256-byte i386 Windows GUI program with subsystem version 4.0.
 The import audit covers KERNEL32, USER32, GDI32 and COMDLG32. The
 object checks cover the CPU, session, storage, printer, renderer and
 window code. A physical 386 without an FPU remains untested.
@@ -88,9 +113,11 @@ window code. A physical 386 without an FPU remains untested.
 | --- | --- |
 | Host C compiler and Open Watcom 2 under Wine | Byte-identical v1 traces for 3,745 tacts across Division, Addition, Loop, Magnetic recording and 2,000 tacts of Film |
 | Watcom operator tests | Manual entry, interlocks, power, tick wrap, all speeds, recording, interrupted writes, playback, canceled eject, failed replacement, mixed cells and 819 exported lines passed |
-| [Wine 10, 1024 × 768](console.png) and [1920 × 1080](desk.png) | Zoom, scrolling, About, resize, maximize, division, stepping, printer, tape drives and exit passed |
+| [Wine 10, 1024 × 768](console.png) and [1920 × 1080](desk.png) | Zoom, scrolling, About, resize, maximize, division, stepping, printer, tape drives, library search, listing pagination, Era demo, guided Addition and exit passed |
+| Watcom example tests | 16 jobs, two tutorials, 16 byte-exact UTF-8 exports, injected failures and 24 session restores with unsaved tape and 300 lines of paper passed |
 | Wine instrumented renderer | 32 resize and repaint cycles, zero failed GDI releases and zero tracked objects left |
 | Windows 95 4.00.950, English | Launch, zoom, scroll, division, addition with single steps, recording, save, reopen, playback and exit at 640 × 480 with 16 colors |
+| [Windows 95 library](win95-era.png) | Search, page two of square, both tutorials, lib-sqrt, era-demo, production, Return to console and exit passed |
 
 The instrumented build writes seven fixed-clock frames to `build/fixture-*.png`
 via the Pillow test. They cover power off, ready, command entry, running,

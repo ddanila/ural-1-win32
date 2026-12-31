@@ -29,6 +29,7 @@ EndPaint
 ExitProcess
 FillRect
 FlushFileBuffers
+FrameRect
 GetACP
 GetCPInfo
 GetCapture
@@ -53,6 +54,7 @@ GetModuleFileNameW
 GetModuleHandleA
 GetOEMCP
 GetOpenFileNameA
+GetParent
 GetProcAddress
 GetSaveFileNameA
 GetStdHandle
@@ -64,6 +66,7 @@ GetTempFileNameA
 GetTempPathA
 GetTickCount
 GetVersion
+GetWindowTextA
 InflateRect
 InvalidateRect
 IsDialogMessageA
@@ -115,6 +118,7 @@ ShowScrollBar
 ShowWindow
 TranslateMessage
 UnhandledExceptionFilter
+UnionRect
 UpdateWindow
 VirtualAlloc
 VirtualFree

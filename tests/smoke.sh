@@ -8,6 +8,7 @@ if [[ $# == 0 ]]; then
         wine32 build/compare.exe build/wat.bin
         cmp build/host.bin build/wat.bin
         wine32 build/operator.exe
+        wine32 build/jobs.exe
         wine32 build/stress.exe
     '
     grep -Fx "32 cycles, 0 outstanding, 0 errors" build/resources.txt
@@ -68,6 +69,35 @@ xdotool key alt+b
 shot drives
 xdotool key Escape
 sleep .2
+wait_for() {
+    timeout 12 xdotool search --onlyvisible --sync --name "$1" >/dev/null
+}
+xdotool key alt+p l
+wait_for '^Software library - 105 entries, 16 runnable'
+shot library
+xdotool type square
+xdotool key alt+l
+wait_for '^Listing - transliterated'
+shot listing
+xdotool key alt+n
+shot next
+xdotool key --delay 120 Escape Escape alt+p l
+wait_for '^Software library'
+xdotool type era-demo
+xdotool key Return
+wait_for '^Ural-1 - Verified - era-demo'
+shot translator
+xdotool key alt+p c
+wait_for '^Ural-1$'
+xdotool key alt+p t 1
+wait_for '^Ural-1 - Ready - Guide 1'
+xdotool key alt+m f alt+m i
+sleep .7
+shot guide
+xdotool key --delay 100 73 73 73 73 73
+wait_for '^Ural-1 - Verified - Guide 1'
+xdotool key alt+p c
+wait_for '^Ural-1$'
 xdotool key alt+f x
 wait "$pid"
 trap - EXIT

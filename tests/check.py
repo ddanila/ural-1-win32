@@ -21,7 +21,7 @@ expected = set(Path("tests/imports.txt").read_text().split())
 assert imports == expected, imports ^ expected
 # Inspect the object code before linking. Linear disassembly of a whole
 # PE misreads padding between runtime functions as instructions.
-for obj in ("draw", "main", "cpu", "printer", "media", "session"):
+for obj in ("draw", "main", "cpu", "printer", "media", "session", "example", "library"):
     listing = exe.parent / (obj + ".asm")
     subprocess.run(["wdis", "-a", f"-l={listing}", listing.with_suffix(".obj")],
                    check=True)

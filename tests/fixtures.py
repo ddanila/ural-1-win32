@@ -1,5 +1,6 @@
 """Inspect fixed-clock Win32 frames without depending on Wine window chrome."""
 from pathlib import Path
+import json
 from PIL import Image
 
 
@@ -33,3 +34,10 @@ halt = frame("halt")
 assert lit(halt, 774, 414) and not lit(halt, 369, 414)
 assert count(halt, amber) > count(ready, amber)
 print("Seven fixed-clock console states passed")
+
+for row in json.loads(Path("software/index.json").read_bytes()):
+    if row["live"]:
+        name = row["id"]
+        job = json.loads(Path(f"software/{name}.json").read_bytes())
+        assert Path(f"build/export-{name}.txt").read_bytes() == job["listing"].encode("utf-8")
+print("16 original UTF-8 listings exported byte for byte")

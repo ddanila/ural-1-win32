@@ -27,4 +27,5 @@ assert changes(ready, frame("fit")) < 500
 assert changes(ready, frame("maximize")) < 500
 assert changes(ready, frame("division")) > 30000
 assert changes(frame("division"), frame("addition")) > 500
+assert changes(frame("listing"), frame("next")) > 1000
 print(res, "zoom, pan, About, resize, repaint, division, stepping and exit passed")

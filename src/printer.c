@@ -1,22 +1,23 @@
-#include "session.h"
+#include "library.h"
 /* The EDIT control is a view onto a bounded page. Keep complete 256-line
    blocks on disk so a Win95 edit-control limit cannot truncate the roll. */
 #define ROWS 256
 #define COLS 32
 enum { COPY_LINE = 800, SAVE_PAPER, TEAR, FOLLOW, FIRST_PAGE, PREVIOUS_PAGE, NEXT_PAGE, LAST_PAGE };
 typedef char Row[COLS];
-static Row tail[ROWS];
-/* An event can produce a listing, a result and output. Keep all three
-   even when moving the preceding page to disk fails. */
-static Row pending[3];
-static int waiting;
-static FILE *archive;
-static char archive_path[MAX_PATH];
+typedef struct {
+    Row tail[ROWS], pending[3];
+    int waiting, follow, opened;
+    FILE *archive;
+    char archive_path[MAX_PATH];
+    unsigned long count, page, shown;
+} Spool;
+static Spool operator_roll = {.follow = 1}, example_roll;
+static Spool *roll = &operator_roll;
+static int saved_visible;
 static COLORREF paper_color;
 static int painting;
-static unsigned long count, page, shown;
 static HWND window, edit, footer;
-static int follow = 1, opened;
 static HBRUSH sheet;
 static void format_number(char *s, uint64_t value, int decimal)
 {
@@ -39,32 +40,33 @@ static int reserve_line(void)
 {
     char dir[MAX_PATH];
     DWORD len;
-    if (count < ROWS || count % ROWS)
+    if (roll->count < ROWS || roll->count % ROWS)
         return 1;
-    if (!archive) {
+    if (!roll->archive) {
         len = GetTempPath(sizeof dir, dir);
-        if (!len || len >= sizeof dir || !GetTempFileName(dir, "URL", 0, archive_path))
+        if (!len || len >= sizeof dir || !GetTempFileName(dir, "URL", 0, roll->archive_path))
             return 0;
-        archive = fopen(archive_path, "w+b");
-        if (!archive) {
-            DeleteFile(archive_path);
+        roll->archive = fopen(roll->archive_path, "w+b");
+        if (!roll->archive) {
+            DeleteFile(roll->archive_path);
             return 0;
         }
     }
-    if (count > 0x7ffffffful / COLS)
+    if (roll->count > 0x7ffffffful / COLS)
         return 0;
-    return !fseek(archive, (long)(count - ROWS) * COLS, SEEK_SET) &&
-           fwrite(tail, sizeof tail, 1, archive) == 1 && !fflush(archive);
+    return !fseek(roll->archive, (long)(roll->count - ROWS) * COLS, SEEK_SET) &&
+           fwrite(roll->tail, sizeof roll->tail, 1, roll->archive) == 1 && !fflush(roll->archive);
 }
 static void append(const char *s)
 {
-    if (waiting || !reserve_line()) {
-        if (waiting < 3)
-            strcpy(pending[waiting++], s);
+    check_output(s);
+    if (roll->waiting || !reserve_line()) {
+        if (roll->waiting < 3)
+            strcpy(roll->pending[roll->waiting++], s);
         return;
     }
-    strcpy(tail[count % ROWS], s);
-    count++;
+    strcpy(roll->tail[roll->count % ROWS], s);
+    roll->count++;
 }
 int print_event(const struct ural1_event *ev)
 {
@@ -79,24 +81,24 @@ int print_event(const struct ural1_event *ev)
     }
     if (ev->output == URAL1_FEED) {
         append("");
-        return !waiting;
+        return !roll->waiting;
     }
     if (ev->output == URAL1_PRINT) {
         strcpy(line, ev->perforate ? "[P] " : "");
         format_number(line + strlen(line), ev->value, ev->decimal);
         append(line);
     }
-    return !waiting;
+    return !roll->waiting;
 }
-static unsigned long last_page(void) { return count ? (count - 1) / ROWS : 0; }
+static unsigned long last_page(void) { return roll->count ? (roll->count - 1) / ROWS : 0; }
 static int read_page(unsigned long index, Row *rows)
 {
     if (index == last_page())
-        memcpy(rows, tail, sizeof tail);
-    else if (!archive || fseek(archive, (long)index * sizeof tail, SEEK_SET) ||
-             fread(rows, sizeof tail, 1, archive) != 1)
+        memcpy(rows, roll->tail, sizeof roll->tail);
+    else if (!roll->archive || fseek(roll->archive, (long)index * sizeof roll->tail, SEEK_SET) ||
+             fread(rows, sizeof roll->tail, 1, roll->archive) != 1)
         return -1;
-    return min(count - index * ROWS, ROWS);
+    return min(roll->count - index * ROWS, ROWS);
 }
 int save_text(FILE *out)
 {
@@ -111,45 +113,47 @@ int save_text(FILE *out)
             if (fprintf(out, "%s\r\n", rows[j]) < 0)
                 return 0;
     }
-    for (j = 0; j < waiting; j++)
-        if (fprintf(out, "%s\r\n", pending[j]) < 0)
+    for (j = 0; j < roll->waiting; j++)
+        if (fprintf(out, "%s\r\n", roll->pending[j]) < 0)
             return 0;
     return !ferror(out);
 }
 static void clear_roll(void)
 {
-    if (archive) {
-        fclose(archive);
-        DeleteFile(archive_path);
+    if (roll->archive) {
+        fclose(roll->archive);
+        DeleteFile(roll->archive_path);
     }
-    archive = NULL;
-    waiting = 0;
-    count = page = shown = 0;
+    roll->archive = NULL;
+    roll->waiting = 0;
+    roll->count = roll->page = roll->shown = 0;
     run.failed = 0;
-    follow = 1;
+    roll->follow = 1;
 }
 static void caption(void)
 {
     char title[150];
     HMENU menu = GetMenu(window);
-    sprintf(title, "Printer - %lu lines", count);
+    sprintf(title, "Printer - %lu lines", roll->count);
     SetWindowText(window, title);
-    sprintf(title, "Page %lu/%lu    |    %s %u    |    %s    |    %s", page + 1, last_page() + 1,
-            run.cpu.count_groups ? "Groups" : "Counter", run.cpu.print_count,
-            follow ? "Follow" : "Paused", waiting ? "Save pending lines" : "[P] Perforated");
+    sprintf(title, "Page %lu/%lu    |    %s %u    |    %s    |    %s", roll->page + 1,
+            last_page() + 1, run.cpu.count_groups ? "Groups" : "Counter", run.cpu.print_count,
+            roll->follow ? "Follow" : "Paused",
+            roll->waiting ? "Save pending lines" : "[P] Perforated");
     SetWindowText(footer, title);
-    EnableMenuItem(menu, FIRST_PAGE, MF_BYCOMMAND | (page ? MF_ENABLED : MF_GRAYED));
-    EnableMenuItem(menu, PREVIOUS_PAGE, MF_BYCOMMAND | (page ? MF_ENABLED : MF_GRAYED));
-    EnableMenuItem(menu, NEXT_PAGE, MF_BYCOMMAND | (page < last_page() ? MF_ENABLED : MF_GRAYED));
+    EnableMenuItem(menu, FIRST_PAGE, MF_BYCOMMAND | (roll->page ? MF_ENABLED : MF_GRAYED));
+    EnableMenuItem(menu, PREVIOUS_PAGE, MF_BYCOMMAND | (roll->page ? MF_ENABLED : MF_GRAYED));
+    EnableMenuItem(menu, NEXT_PAGE,
+                   MF_BYCOMMAND | (roll->page < last_page() ? MF_ENABLED : MF_GRAYED));
 }
 static void refresh(void)
 {
     Row rows[ROWS];
     char text[ROWS * (COLS + 2) + 1], *at = text;
     int n, i;
-    if (follow)
-        page = last_page();
-    n = read_page(page, rows);
+    if (roll->follow)
+        roll->page = last_page();
+    n = read_page(roll->page, rows);
     if (n < 0) {
         ural1_pause(&run.cpu);
         run.failed = 1;
@@ -161,14 +165,14 @@ static void refresh(void)
     *at = 0;
     painting = 1;
     SetWindowText(edit, text);
-    if (follow) {
+    if (roll->follow) {
         SendMessage(edit, EM_SETSEL, at - text, at - text);
         SendMessage(edit, EM_SCROLLCARET, 0, 0);
     }
     caption();
-    CheckMenuItem(GetMenu(window), FOLLOW, MF_BYCOMMAND | (follow ? MF_CHECKED : 0));
+    CheckMenuItem(GetMenu(window), FOLLOW, MF_BYCOMMAND | (roll->follow ? MF_CHECKED : 0));
     painting = 0;
-    shown = count;
+    roll->shown = roll->count;
 }
 static LRESULT CALLBACK paper_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
 {
@@ -192,7 +196,7 @@ static LRESULT CALLBACK paper_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
     case WM_COMMAND:
         if (lp) {
             if (LOWORD(wp) == 1 && HIWORD(wp) == EN_VSCROLL && !painting && GetFocus() == edit) {
-                follow = 0;
+                roll->follow = 0;
                 caption();
                 CheckMenuItem(GetMenu(w), FOLLOW, MF_BYCOMMAND | MF_UNCHECKED);
             }
@@ -200,8 +204,8 @@ static LRESULT CALLBACK paper_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         }
         switch (LOWORD(wp)) {
         case TEAR:
-            if (count && MessageBox(w, "Clear all paper, including earlier pages?", "Tear off",
-                                    MB_YESNO | MB_ICONQUESTION) != IDYES)
+            if (roll->count && MessageBox(w, "Clear all paper, including earlier pages?",
+                                          "Tear off", MB_YESNO | MB_ICONQUESTION) != IDYES)
                 return 0;
             clear_roll();
             break;
@@ -216,24 +220,24 @@ static LRESULT CALLBACK paper_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
             SendMessage(edit, WM_COPY, 0, 0);
             return 0;
         case FOLLOW:
-            follow = !follow;
+            roll->follow = !roll->follow;
             break;
         case FIRST_PAGE:
-            page = 0;
-            follow = 0;
+            roll->page = 0;
+            roll->follow = 0;
             break;
         case PREVIOUS_PAGE:
-            if (page)
-                page--;
-            follow = 0;
+            if (roll->page)
+                roll->page--;
+            roll->follow = 0;
             break;
         case NEXT_PAGE:
-            if (page < last_page())
-                page++;
-            follow = 0;
+            if (roll->page < last_page())
+                roll->page++;
+            roll->follow = 0;
             break;
         case LAST_PAGE:
-            follow = 1;
+            roll->follow = 1;
             break;
         }
         refresh();
@@ -245,10 +249,11 @@ void print_view(int open)
 {
     static unsigned previous;
     static int groups;
-    int automatic = !open && !opened && count;
-    if (!opened && count) {
-        open = 1;
-        opened = 1;
+    int automatic = !open && !roll->opened && roll->count && !example.active;
+    if (!roll->opened && roll->count) {
+        if (!example.active)
+            open = 1;
+        roll->opened = 1;
     }
     if (open && !window) {
         WNDCLASS wc;
@@ -295,11 +300,12 @@ void print_view(int open)
     }
     if (!window)
         return;
-    if (open || (follow && count != shown && IsWindowVisible(window)))
+    if (open || (roll->follow && roll->count != roll->shown && IsWindowVisible(window)))
         refresh();
-    else if (previous != run.cpu.print_count || groups != run.cpu.count_groups || count != shown) {
+    else if (previous != run.cpu.print_count || groups != run.cpu.count_groups ||
+             roll->count != roll->shown) {
         caption();
-        shown = count;
+        roll->shown = roll->count;
     }
     previous = run.cpu.print_count;
     groups = run.cpu.count_groups;
@@ -318,4 +324,25 @@ void tools_close(void)
         DeleteObject(sheet);
     free(run.cpu.punched.zones);
     free(run.cpu.magnetic.zones);
+}
+
+/* Each session owns its archive handle and tail. The EDIT is only a view. */
+void switch_paper(int restore)
+{
+    int failed = run.failed;
+    if (roll == &operator_roll)
+        saved_visible = window && IsWindowVisible(window);
+    else
+        clear_roll();
+    run.failed = failed;
+    if (window)
+        ShowWindow(window, SW_HIDE);
+    roll = restore ? &operator_roll : &example_roll;
+    if (!restore) {
+        roll->follow = 1;
+        roll->opened = 0;
+    } else if (saved_visible) {
+        refresh();
+        ShowWindow(window, SW_SHOWNOACTIVATE);
+    }
 }

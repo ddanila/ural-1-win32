@@ -67,6 +67,7 @@ void control_hint(int id, char *buf);
 void octal(char *s, uint64_t v, int n);
 void fresh(void);
 int available(int id);
+int mount_blank(void);
 int mount_text(int magnetic, const char *name, const char *text);
 int tape_command(int id);
 int safe_to_close(void);

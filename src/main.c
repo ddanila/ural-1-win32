@@ -1,4 +1,4 @@
-#include "session.h"
+#include "library.h"
 HWND desk_window;
 static ConsoleState shown;
 static int zoom, page[2], offset[2], extent[2], dirty = 1;
@@ -7,7 +7,8 @@ static int hover = -1, focus_key = -1, pressed = -1, status = 1, suspended;
 static DWORD frame;
 static HDC cache;
 static HBITMAP image, original;
-static int strip(void) { return status ? 44 : 0; }
+#define GUIDE_HEIGHT 112
+static int strip(void) { return (status ? 44 : 0) + (example.active ? GUIDE_HEIGHT : 0); }
 static void release(void)
 {
     if (cache) {
@@ -28,6 +29,7 @@ static void layout(HWND w)
     busy = 1;
     ShowScrollBar(w, SB_BOTH, zoom != 0);
     GetClientRect(w, &r);
+    library_layout(r.right, r.bottom - GUIDE_HEIGHT, GUIDE_HEIGHT);
     r.bottom = max(1, r.bottom - strip());
     if (r.right != page[0] || r.bottom != page[1])
         release();
@@ -97,7 +99,9 @@ static void status_bar(HDC dc, RECT r)
     static const char *names[] = {"", "Punched", "Playback", "Record"};
     static const char *speeds[] = {"Real", "Slow", "Fast"};
     HGDIOBJ old;
-    r.top = r.bottom - strip();
+    if (example.active)
+        r.bottom -= GUIDE_HEIGHT;
+    r.top = r.bottom - 44;
     FillRect(dc, &r, GetSysColorBrush(COLOR_BTNFACE));
     old = SelectObject(dc, GetStockObject(DEFAULT_GUI_FONT));
     SetBkMode(dc, TRANSPARENT);
@@ -127,7 +131,9 @@ static void status_bar(HDC dc, RECT r)
         DWORD elapsed = GetTickCount() - run.warm_start;
         sprintf(info, "Heating, bias ready in %lu s",
                 elapsed >= total ? 0UL : (total - elapsed + 999) / 1000);
-    } else if (!m->device)
+    } else if (example.active && !m->device)
+        strcpy(info, "Ctrl+P  Printer     Programs > Return to console restores your session.");
+    else if (!m->device)
         sprintf(info,
                 "Tape: %.180s   |   Shift+F5  Initial start     F5  Run     F6  Stop     F7  Step  "
                 "   F1  Help",
@@ -187,6 +193,7 @@ static void paint(HWND w)
         InflateRect(&f, 2, 2);
         DrawFocusRect(dc, &f);
     }
+    guide_cue(dc);
     if (status)
         status_bar(dc, client);
     EndPaint(w, &ps);
@@ -235,6 +242,15 @@ static void menus(HWND w)
     CHECK(GROUP_COUNT, run.cpu.count_groups);
     CHECK(PROTECT_M, run.cpu.magnetic.zones && !run.cpu.magnetic.writable);
 #undef CHECK
+    for (i = PROGRAM; i < PROGRAM + PROGRAMS; i++)
+        EnableMenuItem(menu, i, MF_BYCOMMAND | (example.active ? MF_GRAYED : MF_ENABLED));
+    for (i = LIBRARY; i <= BACK; i++)
+        EnableMenuItem(menu, i,
+                       MF_BYCOMMAND | ((i == BACK) == example.active ? MF_ENABLED : MF_GRAYED));
+    for (i = POWER_OFF; i <= GROUP_COUNT; i++)
+        EnableMenuItem(menu, i, MF_BYCOMMAND | (example_allows(i) ? MF_ENABLED : MF_GRAYED));
+    for (i = INITIAL; i <= STEP; i++)
+        EnableMenuItem(menu, i, MF_BYCOMMAND | (example_allows(i) ? MF_ENABLED : MF_GRAYED));
     for (i = OPEN_P; i <= REWIND_M; i++) {
         int ok = tape_enabled(i);
         EnableMenuItem(menu, i, MF_BYCOMMAND | (ok ? MF_ENABLED : MF_GRAYED));
@@ -245,6 +261,7 @@ static void display(HWND w, DWORD now)
     project(now);
     drives_view(0);
     print_view(0);
+    library_update();
     InvalidateRect(w, NULL, FALSE);
 }
 static void command(HWND w, int id)
@@ -253,6 +270,14 @@ static void command(HWND w, int id)
     run.note[0] = 0;
     hover = lens = -1;
     switch (id) {
+    case LIBRARY:
+    case LESSONS:
+    case LESSON2:
+    case BACK:
+    case CANCEL_JOB:
+    case RESTART:
+        library_command(id);
+        break;
     case FIT:
         zoom = 0;
         layout(w);
@@ -297,6 +322,7 @@ static void command(HWND w, int id)
         break;
     case HELP:
         MessageBox(w,
+                   "Programs > Software library runs examples. Tutorials guide each step.\n"
                    "Shift+F5  Load the mounted punched tape. Division prints 320000000000.\n"
                    "F5  Run     F6  Stop     F7  Step     F8  One tact     Ctrl+R  Reset\n"
                    "Addition and Loop stop after loading. Press F5 or F7 to continue.\n\n"
@@ -479,6 +505,10 @@ static LRESULT CALLBACK window_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         command(w, LOWORD(wp));
         return 0;
     case WM_CLOSE:
+        if (example.active) {
+            command(w, BACK);
+            return 0;
+        }
         ural1_pause(&run.cpu);
         if (run.cpu.device == URAL1_RECORD &&
             MessageBox(w, "Discard the unfinished recording?", "Ural-1",
@@ -488,6 +518,8 @@ static LRESULT CALLBACK window_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
             DestroyWindow(w);
         return 0;
     case WM_DESTROY:
+        if (example.active)
+            end_example(GetTickCount());
         KillTimer(w, 1);
         release();
         tools_close();
@@ -539,6 +571,15 @@ static HMENU menu_bar(void)
     ITEM(POWER_OFF, "Power off");
     ITEM(RESTORE_POWER, "Restore power");
     MENU("&Programs");
+    ITEM(LIBRARY, "Software &library...");
+    {
+        HMENU tutorials = CreatePopupMenu();
+        AppendMenu(tutorials, MF_STRING, LESSONS, "&1  Add 1 and 2");
+        AppendMenu(tutorials, MF_STRING, LESSON2, "&2  A loop");
+        AppendMenu(sub, MF_POPUP, (UINT)tutorials, "&Tutorials");
+    }
+    ITEM(BACK, "Return to &console");
+    SEP;
     for (i = 0; i < PROGRAMS; i++) {
         char b[60];
         sprintf(b, "&%d  %s", i + 1, program_names[i]);
@@ -573,8 +614,8 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPSTR args, int show)
     wc.hIcon = LoadIcon(instance, MAKEINTRESOURCE(1));
     if (!RegisterClass(&wc))
         return 1;
-    w = CreateWindow(wc.lpszClassName, "Ural-1", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
-                     1024, 724, NULL, menu_bar(), instance, NULL);
+    w = CreateWindow(wc.lpszClassName, "Ural-1", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
+                     CW_USEDEFAULT, CW_USEDEFAULT, 1024, 724, NULL, menu_bar(), instance, NULL);
     if (!w)
         return 1;
     desk_window = w;
@@ -590,7 +631,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPSTR args, int show)
             command(w, shortcut(msg.wParam));
             continue;
         }
-        if (drive_message(&msg))
+        if (library_message(&msg) || drive_message(&msg))
             continue;
         TranslateMessage(&msg);
         DispatchMessage(&msg);

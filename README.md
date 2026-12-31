@@ -3,7 +3,7 @@
 A native Windows 95 emulator with one working console drawn from Smolnikov’s
 1961 foldouts. It runs the same [C core](third_party/dac-emulation) as
 [Danila’s Archive of Computing](https://ddanila.github.io/dac/ural-1.html?console=book).
-The executable contains the lettering, the drawing and six programs.
+The executable contains the lettering, the drawing, six console programs and an offline software library.
 
 **Open URAL1.EXE and press Shift+F5.** The machine starts powered with
 Division mounted. The printer opens automatically and prints `320000000000`.
@@ -53,7 +53,37 @@ To try the power sequence choose **Machine → Power off**, then switch on
 Сеть and Накал. Wait for bias, then switch on Анод. The wait is 150 seconds
 in Real time and five seconds in Slow or Fast. **Restore power** bypasses it.
 
-## Programs
+## Guided examples
+
+Choose **Programs → Tutorials → Addition**. Load the tape with Shift+F5.
+At the first halt, press F7 five times. Follow the highlighted controls,
+then set inspection switches 12, 8 and 3 to read the sum at `4204`.
+**Next lesson** opens Loop. Step through its first pass and press F5
+to finish. The printer shows octal `17`, or 15 in decimal.
+
+[![Addition tutorial](docs/guide.png)](docs/guide.png)
+
+Open **Programs → Software library** to search 105 cases by title, ID,
+source or variant. Filter by category or check **Available to run** for
+the 16 programs marked **>**. The other 89 entries describe research
+runs. Their replay commands belong to the separate research project.
+
+[![Software library](docs/library.png)](docs/library.png)
+
+* Press Enter on a runnable entry to start in Fast mode. Try `lib-sqrt`
+  for a short calculation or `era-demo` to watch translation and execution.
+  F6 pauses, F5 resumes and **Machine** changes speed.
+* **Listing** shows transliterated text. Copy takes the selection or the
+  current page. Export UTF-8 saves the entire original listing.
+* **Verified** means the run matched the recorded C reference. The library
+  identifies the three cases where the research models disagree, including
+  the runnable `lib-sincos`. Ctrl+P shows the example’s own paper.
+* Stop your machine and finish pending transfers before entering a guide.
+  **Cancel** interrupts a job. **Restart** begins again. **Return to console**
+  restores the original machine, tapes, paper, speed and stopwatch.
+  Closing the main window during an example also returns to the console.
+
+## Console programs
 
 Choose a program while stopped with no transfer in progress. This prepares
 a fresh powered machine, retaining magnetic media and the paper roll.
@@ -129,4 +159,4 @@ on two virtual desktops. Screenshots go in `build/`.
 ## Credits
 
 The application and drawings use the [MIT license](LICENSE).
-See [NOTICE.md](NOTICE.md) for the DAC nameplate, illustration sources, compiler credit and the boot words excluded from MIT.
+See [NOTICE.md](NOTICE.md) for the DAC nameplate, illustration sources, compiler credit and the book listings and media excluded from MIT.

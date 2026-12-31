@@ -37,6 +37,7 @@ static int exercising;
             exercise(w);                                                                           \
     } while (0)
 #include "../src/main.c"
+#include "../src/library.c"
 #undef UpdateWindow
 #include "fixtures.c"
 
@@ -46,6 +47,14 @@ static void exercise(HWND window)
     int i;
     exercising = 1;
     fixtures(window);
+    for (view_id = 0; view_id < WORKS; view_id++) {
+        char path[128];
+        if (!catalog[view_id].bundle)
+            continue;
+        sprintf(path, "build/export-%s.txt", catalog[view_id].id);
+        if (!save_file(window, path, export_listing))
+            errors++;
+    }
     ShowWindow(window, SW_RESTORE);
     for (i = 0; i < 32; i++) {
         SetWindowPos(window, NULL, 0, 0, 640 + i * 9, 440 + i * 7, SWP_NOZORDER);

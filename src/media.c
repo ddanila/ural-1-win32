@@ -1,4 +1,4 @@
-#include "session.h"
+#include "library.h"
 #include <stddef.h>
 #include <commdlg.h>
 const char *program_names[PROGRAMS] = {
@@ -165,6 +165,7 @@ static int install(int mag, const char *name, const char *text, int blank)
         m->punched_position = m->start_position;
     return 1;
 }
+int mount_blank(void) { return install(1, "Translator output", NULL, 1); }
 int mount_text(int magnetic, const char *name, const char *text)
 {
     return install(magnetic, name, text, 0);
@@ -199,6 +200,10 @@ static int open_tape(int mag)
 int tape_command(int id)
 {
     int ok;
+    if (example.active) {
+        message("Return to console before changing media.");
+        return 0;
+    }
     if (!m->stop || m->device) {
         message("Stop first. Finish or reset an active transfer before changing media.");
         return 0;
@@ -261,6 +266,8 @@ static LRESULT CALLBACK drive_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
 }
 int tape_enabled(int id)
 {
+    if (example.active)
+        return 0;
     if (!m->stop || m->device)
         return 0;
     switch (id) {

@@ -1,4 +1,4 @@
-#include "session.h"
+#include "library.h"
 Session run;
 static struct ural1 *const m = &run.cpu;
 static ConsoleState *const p = &run.panel;
@@ -110,7 +110,7 @@ static void apply_keys(void)
 }
 static void consume(struct ural1_event e, DWORD now)
 {
-    if (e.committed)
+    if (e.committed && !example.active)
         run.changed = 1;
     if (e.output == URAL1_PRINT || e.listing) {
         run.flash = e.perforate ? 3 : 2;
@@ -124,6 +124,8 @@ static void consume(struct ural1_event e, DWORD now)
 }
 static const char *blocked(int id)
 {
+    if (!example_allows(id))
+        return "Return to console to change the machine.";
     if (id == DIAL1 || id == DIAL2 || id == WATCH || id == WATCH_RESET || id == POWER_OFF ||
         id == RESTORE_POWER)
         return NULL;
@@ -150,6 +152,15 @@ static const char *blocked(int id)
     return NULL;
 }
 int available(int id) { return !blocked(id); }
+/* Keep native instruction stepping while counting every verification tact. */
+static int one_tact(DWORD now, struct ural1_lamps *lamps)
+{
+    struct ural1_event e = ural1_tact_lamps(m, NULL, lamps);
+    consume(e, now);
+    if (example.active)
+        example_tick(&e, now);
+    return e.done;
+}
 void action(int id, DWORD now)
 {
     BYTE *k = p->key;
@@ -229,6 +240,8 @@ void action(int id, DWORD now)
         return;
     case INITIAL:
         cancel_erase();
+        if (example.active)
+            example.started = 1;
         ural1_initial_start(m);
         break;
     case RUN:
@@ -255,13 +268,19 @@ void action(int id, DWORD now)
         return;
     case STEP:
         cancel_erase();
-        consume(ural1_step_lamps(m, NULL), now);
+        if (example.active) {
+            ural1_resume(m);
+            while (!m->stop && !one_tact(now, NULL) && !m->idle) {
+            }
+            ural1_pause(m);
+        } else
+            consume(ural1_step_lamps(m, NULL), now);
         break;
     case TACT:
         cancel_erase();
         ural1_resume(m);
         if (!m->stop)
-            consume(ural1_tact_lamps(m, NULL, NULL), now);
+            one_tact(now, NULL);
         ural1_pause(m);
         break;
     case SPLIT:
@@ -314,10 +333,16 @@ void advance(DWORD now)
     if (run.speed == SLOW && now - run.slow_ms < (m->device ? 30UL : 160UL))
         return;
     run.slow_ms = now;
-    for (n = 0; n < 512 && !m->stop; n++) {
+    /* Leave time for the operator to see and pause short jobs. */
+    int budget = 512;
+    if (example.active && example.id < WORKS && run.speed == FAST) {
+        const Bundle *b = catalog[example.id].bundle;
+        budget = (example.translating ? b->translation : b->tacts) < 1500 ? 24 : 128;
+    }
+    for (n = 0; n < budget && !m->stop; n++) {
         if (run.speed == REAL_TIME && m->elapsed >= run.due)
             break;
-        consume(ural1_tact_lamps(m, NULL, run.speed == SLOW ? NULL : &run.exposure), now);
+        one_tact(now, run.speed == SLOW ? NULL : &run.exposure);
         if (run.speed == SLOW && (!m->device || n == 23))
             break;
         if (GetTickCount() - start >= 12)

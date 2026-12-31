@@ -40,3 +40,15 @@ monogram from [DAC’s original vector drawing](https://github.com/ddanila/dac/b
 © 2026 Danila Sukharev, MIT. The Windows renderer adapts their proportions
 to the foldout and keeps its 1957 date and № 009. The original photograph
 is not included.
+
+## Software library and tutorials
+
+The [DAC bundles](https://github.com/ddanila/dac/tree/8ff43440f5de299737735fcea556f20f6a785851/public/ural-1/software)
+and [tutorials](https://github.com/ddanila/dac/blob/8ff43440f5de299737735fcea556f20f6a785851/src/ural/guides.js)
+are by Danila Sukharev. The reference images and recordings derive from
+[Ural-1 research](https://github.com/ddanila/ural-1/blob/1bc6b44c44805c9518db2eeb2fecba1b8be13da1/NOTICE.md).
+Smolnikov’s printed listings, including ПФК and the standard routines,
+and media containing them are **outside the MIT license**, including
+corrected editions, embedded copies and exports. The [scan catalogue](https://github.com/ddanila/ural-1/blob/1bc6b44/library/catalogue.csv)
+identifies the sources. Эра and the Chapter VII programs are algorithmic
+reconstructions with modern datasets.
