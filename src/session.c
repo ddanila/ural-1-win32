@@ -123,6 +123,10 @@ static void consume(struct ural1_event e, DWORD now)
         run.flash = e.perforate ? 3 : 2;
         run.flash_start = now;
     }
+    if (e.output == URAL1_PRINT || e.listing || e.result)
+        sound_event(SND_PRINT);
+    if (e.output == URAL1_FEED)
+        sound_event(SND_FEED);
     if ((e.output || e.listing || e.result) && !print_event(&e)) {
         run.failed = 1;
         ural1_pause(m);
@@ -166,7 +170,14 @@ static int one_tact(DWORD now, struct ural1_lamps *lamps, int stepping)
     debug_before(stepping);
     if (m->stop)
         return 0;
-    e = ural1_tact_lamps(m, NULL, lamps);
+    {
+        enum ural1_device before = m->device;
+        e = ural1_tact_lamps(m, NULL, lamps);
+        if (before != m->device)
+            sound_event(SND_TAPE);
+        if (m->stop)
+            sound_event(SND_RELAY);
+    }
     debug_after(&e);
     consume(e, now);
     if (example.active)

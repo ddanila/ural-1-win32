@@ -37,6 +37,7 @@ ExitProcess
 FillRect
 FlushFileBuffers
 FrameRect
+FreeLibrary
 GetACP
 GetCPInfo
 GetCapture
@@ -74,6 +75,7 @@ GetStdHandle
 GetStockObject
 GetSysColor
 GetSysColorBrush
+GetSystemDirectoryA
 GetSystemMetrics
 GetTempFileNameA
 GetTempPathA
@@ -115,6 +117,7 @@ PtInRect
 ReadConsoleInputA
 ReadFile
 RegisterClassA
+RegisterWindowMessageA
 ReleaseCapture
 ReleaseDC
 RestoreDC

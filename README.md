@@ -31,7 +31,10 @@ Ctrl+Shift+Tab goes back one group. Escape clears keyboard focus or
 acknowledges a persistent warning. Check the second status line for
 suggested recovery steps after a stop.
 
-At 1024 × 768 both plates fit together. Use **1** and the arrow keys to
+At 1024 × 768 both plates fit together. Press **F2** and point at a
+caption to [magnify it](docs/magnifier.png). Click through the magnifier
+to operate the control. Press F2 again to hide it. The mouse wheel zooms
+the whole drawing around the pointer on systems with wheel support. Use **1** and the arrow keys to
 read the finest inscriptions. Zoom keeps the focused key or the center
 of the current view in sight. **0** returns to the overview. At 640 × 480
 some inscriptions only appear when zoomed in. Press **F1** for the [illustrated guide](docs/help.png). Search by English
@@ -49,12 +52,28 @@ moment the menu opened, including leading zeroes.
 | Shift+F5 | Initial start from the mounted punched tape |
 | F5 / F6 | Run or resume / stop |
 | F7 / F8 | Operator step / one machine tact, including during transfers |
+| Ctrl+K / Ctrl+N | Type a command / signed number |
+| F2 | Toggle the magnifier |
 | Ctrl+R | Reset, abandoning any incomplete transfer |
 | Ctrl+O / Ctrl+S | Open punched tape / save magnetic tape |
 | Ctrl+D | Open the debugger |
 | Ctrl+P | Show printer paper |
 | 0 / 1 | Fit window / actual size at 1800 × 1080 |
 | + / − / arrows | Zoom / scroll |
+
+### Type on the console
+
+Stop the machine and finish any tape transfer first. On the operator
+console, press **Ctrl+K**, type [`221345`](docs/entry.png) and press
+**Enter**. Press **F7** once. The command counter should read `1345`.
+For a signed number, press **Ctrl+N**, type `-000000000003` and press Enter.
+
+Each draft starts blank. Fill the six command columns or twelve number
+columns from left to right with octal digits. Blank columns count as zero,
+so put the units digit in the last column. Use Left and Right or Tab and
+Shift+Tab to move, Backspace or Delete to clear a digit and + or − to
+set the number sign. Enter operates the bank and its transfer key.
+Escape or moving focus away discards the draft.
 
 ### Remembering the layout
 
@@ -67,7 +86,12 @@ with Division in Real time. Save a session to keep machine state.
 
 **View → Toolbar** shows Run, Stop, Step, Printer, Drives, Debugger and
 Help below the drawing. **View → Animations** toggles the lamp fade,
-needle movement and tape motion. **Machine → Confirm destructive actions**
+needle movement and tape motion. **View → Mechanical sounds** adds
+synthesized switches, relays, tape motion and printing. These illustrative
+effects start off. Without a compatible audio device the machine runs
+silently.
+
+**Machine → Confirm destructive actions**
 adds a Cancel-first prompt before drum erase, power loss and interrupting
 a transfer. The toolbar and additional prompts start off.
 
@@ -210,8 +234,8 @@ Press Shift+F5 after each selection.
 
 [View → Tape drives](docs/drives.png) shows each tape, its protection
 state and transfer progress. The two loop drawings are schematic.
-A dark head indicates an active transfer. The bar shows transferred drum
-halves. The small holes and hatching distinguish the two media and do
+Watch the rollers and direction arrow during a transfer. The bar shows
+transferred drum halves. A padlock indicates write protection. The small holes and hatching distinguish the two media and do
 not encode tape contents. On narrow displays `*MT` in the main status
 bar indicates an unsaved magnetic recording. Use File or the drive buttons to load, rewind or
 eject. Finish or reset an active transfer before changing media. Opening a
@@ -230,7 +254,10 @@ The [printer](docs/paper.png) shows 256 lines per page. The left arrow follows
 the last printed or fed line. Three bars in the right margin mark a
 [perforated line](docs/win95.png). The margin holes and fold
 marks are decorative and never enter copied or exported text. Its footer
-shows the current page, counter and whether the view follows new output. Use Previous and Next to read older pages.
+shows the current page, counter and whether the view follows new output. Use
+Previous and Next to read older pages. Selecting text pauses following,
+so new lines cannot move the selection when a page fills. The footer
+counts new lines while paused.
 Choose Follow output or View → Last page to return to live printing. Copy takes the selection or current page.
 **Save all as text** exports every page. Tear off clears the roll after
 confirmation. Closing the printer hides it. Exiting the application

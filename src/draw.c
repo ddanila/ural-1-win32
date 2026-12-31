@@ -9,7 +9,8 @@ static const ConsoleState *display_state;
 RECT hits[CONTROLS], lenses[LAMPS];
 static HPEN quiet, normal_pen;
 static POINT lamps[LAMPS], centers[CONTROLS + LAMPS];
-static HBRUSH shades[3];
+static HBRUSH shades[3], rim;
+static int guide_detail;
 static int px(int n);
 static void hit(int id, int x, int y, int rx, int ry)
 {
@@ -130,12 +131,12 @@ static void label(int x, int y, int h, int pitch, const char *s)
         readchar(&q);
         n++;
     }
-    if (!n)
+    if (!n || (guide_detail && n > 3))
         return;
     if (step < 4 && n > 2 && !(n == 3 && scale >= 850))
         return;
     if (n >= 8 && pitch <= 9)
-        step = pitch * scale / WIDTH;
+        step = (pitch * scale + (pitch == 9 && n <= 10 ? 400 : 0)) / WIDTH;
 
     step = max(step, 4);
     vector = ht >= 11 && step >= 8;
@@ -210,6 +211,10 @@ static void clock_face(int x, int y)
         spoke(x, y + 27, i, 10, 13);
     spoke(x, y, display_state->second, -11, 45);
     spoke(x, y + 27, display_state->watch, -3, 10);
+    if (scale >= 1800) {
+        ring(x, y + 27, 8);
+        spoke(x, y + 27, display_state->watch, -3, 10);
+    }
     if (scale >= 1350)
         disk(x, y + 27, 2, ink);
     hit(WATCH, x + 57, y + 27, 15, 15);
@@ -242,10 +247,18 @@ static void socket_outline(int x, int y)
 }
 static void lens_face(int x, int y, int id)
 {
-    disk(x, y, 11, light(id));
+    HBRUSH tint = light(id);
+    disk(x, y, 11, scale >= 980 && tint == lit ? rim : tint);
     if (scale >= 900) {
         HGDIOBJ old = SelectObject(dc, GetStockObject(NULL_PEN));
+        if (scale >= 980 && tint == lit) {
+            disk(x, y - 1, 9, lit);
+            disk(x - 2, y - 3, 5, shades[1]);
+            disk(x, y, 3, lit);
+        }
         disk(x - 4, y - 4, 2, paper);
+        if (scale >= 1750)
+            disk(x - 1, y - 6, 1, paper);
         SelectObject(dc, old);
     }
 }
@@ -349,6 +362,10 @@ static void toggle(int x, int y, int id)
     lever[3] = lever[5] = tip * d;
     SelectObject(dc, display_state->key[id] ? ink : paper);
     polygon(x, y, lever, 4);
+    if (scale >= 1800 && tip == 18) {
+        line(x - 4, y + 11 * d, x + 4, y + 11 * d);
+        line(x - 4, y + 13 * d, x + 4, y + 13 * d);
+    }
     if (scale >= 1450 && !display_state->key[id])
         line(x + 2, y + d * 6, x + 3, y + d * (tip - 3));
     SelectObject(dc, paper);
@@ -443,6 +460,14 @@ static void meter(void)
     label(185, 153, 15, 12, "V");
     gauge_point(display_state->volts, 111, &tx, &ty);
     line(185 + (tx - 185) * 65 / (250 - ty), 185, tx, ty);
+    if (scale >= 1800) {
+        for (i = 5; i < 300; i += 10) {
+            int x, y, u, v;
+            gauge_point(i, 112, &x, &y);
+            gauge_point(i, 109, &u, &v);
+            line(x, y, u, v);
+        }
+    }
     disk(185, 213, 8, ink);
     if (scale >= 850) {
         HPEN pen = SelectObject(dc, GetStockObject(WHITE_PEN));
@@ -522,6 +547,11 @@ static void plate(void)
         box(790, 71, 240, 88, 5);
     for (i = 0; i < 4; i++)
         screw(794 + 232 * (i % 2), 75 + 80 * (i / 2), 3);
+    if (scale >= 1700) {
+        line(802, 79, 842, 79);
+        line(990, 79, 1017, 79);
+        line(804, 115, 1015, 115);
+    }
     text(869, 73, "СССР");
     polygon(910, 78, star, 10);
     text(957, 73, "МП И СА");
@@ -569,7 +599,12 @@ static void keyboard(void)
             }
             if (scale >= 1750 && !display_state->key[key] && display_state->pressed != key)
                 ring(x, y - 1, 7);
-            number(x, y - 5, 7 - j);
+            {
+                char numeral[2];
+                numeral[0] = '7' - j;
+                numeral[1] = 0;
+                label(x, y - 5, scale < 1350 ? 9 : 10, 8, numeral);
+            }
             SelectObject(dc, normal_pen);
         }
     }
@@ -721,6 +756,7 @@ static void render(HDC target, int width, int left, int top, const ConsoleState 
     ink = CreateSolidBrush(low ? RGB(0, 0, 0) : RGB(23, 26, 25));
     glass = CreateSolidBrush(low ? RGB(255, 255, 255) : RGB(240, 237, 221));
     lit = CreateSolidBrush(low ? RGB(255, 255, 0) : RGB(246, 164, 50));
+    rim = CreateSolidBrush(low ? RGB(128, 128, 0) : RGB(178, 88, 16));
     shades[0] = CreateSolidBrush(low ? RGB(192, 192, 192) : RGB(251, 222, 168));
     shades[1] = CreateSolidBrush(low ? RGB(128, 128, 0) : RGB(251, 199, 112));
     shades[2] = CreateSolidBrush(low ? RGB(255, 128, 0) : RGB(250, 179, 73));
@@ -754,6 +790,7 @@ static void render(HDC target, int width, int left, int top, const ConsoleState 
     DeleteObject(paper);
     DeleteObject(ink);
     DeleteObject(lit);
+    DeleteObject(rim);
     DeleteObject(glass);
     DeleteObject(shades[0]);
     DeleteObject(shades[1]);
@@ -770,38 +807,60 @@ void instruments(HDC target, int width, int left, int top, const ConsoleState *s
     render(target, width, left, top, s, previous);
 }
 
-/* Draw a magnified detail in a separate clipped control. Keep the desktop's
-   hit map and lamp positions intact for the next incremental repaint. */
-void illustration(HDC target, int id, int width, int height, const ConsoleState *state,
-                  const char *caption)
+/* A second viewport must not replace the desk geometry used by hit tests
+   and incremental lamp updates. An id of -1 requests a free-moving loupe. */
+void detail_view(HDC target, const RECT *area, int width, int x, int y, const ConsoleState *state,
+                 int id)
 {
     RECT saved_hits[CONTROLS], saved_lenses[LAMPS], r;
     POINT saved_lamps[LAMPS];
-    HGDIOBJ pen;
-    int x = centers[id].x, y = centers[id].y;
-    const char *q = caption;
-    int count = 0;
-    int detail = id >= DIAL1 && id < WATCH ? 1800 : 2400;
     int saved = SaveDC(target);
-    while (*q) {
-        readchar(&q);
-        count++;
-    }
     if (!saved)
         return;
     memcpy(saved_hits, hits, sizeof hits);
     memcpy(saved_lenses, lenses, sizeof lenses);
     memcpy(saved_lamps, lamps, sizeof lamps);
-    IntersectClipRect(target, 0, 0, width, height - 25);
-    render(target, detail, width / 2 - x * detail / WIDTH, (height - 25) / 2 - y * detail / WIDTH,
+    IntersectClipRect(target, area->left, area->top, area->right, area->bottom);
+    FillRect(target, area, GetStockObject(WHITE_BRUSH));
+    guide_detail = id >= 0;
+    render(target, width, (area->left + area->right) / 2 - x, (area->top + area->bottom) / 2 - y,
            state, NULL);
-    r = id < CONTROLS ? hits[id] : lenses[id - CONTROLS];
-    InflateRect(&r, 3, 3);
-    FrameRect(target, &r, GetSysColorBrush(COLOR_HIGHLIGHT));
+    guide_detail = 0;
+    if (id >= 0) {
+        r = id < CONTROLS ? hits[id] : lenses[id - CONTROLS];
+        InflateRect(&r, 3, 3);
+        FrameRect(target, &r, GetSysColorBrush(COLOR_HIGHLIGHT));
+    }
     RestoreDC(target, saved);
     memcpy(hits, saved_hits, sizeof hits);
     memcpy(lenses, saved_lenses, sizeof lenses);
     memcpy(lamps, saved_lamps, sizeof lamps);
+}
+
+void illustration(HDC target, int id, int width, int height, const ConsoleState *state,
+                  const char *caption)
+{
+    RECT r;
+    HGDIOBJ pen;
+    int x = centers[id].x, y = centers[id].y;
+    const char *q = caption;
+    int count = 0, detail = WIDTH * 2;
+    while (*q) {
+        readchar(&q);
+        count++;
+    }
+    if (id >= DIAL1 && id < WATCH)
+        detail = WIDTH;
+    else if (id == WATCH || id == WATCH_RESET) {
+        x = 888;
+        y = 401;
+        detail = (height - 30) * WIDTH / 140;
+    } else if (id >= POWER && id < DRUM_LOCK)
+        detail = WIDTH * 3 / 2;
+    else if (id >= CONTROLS || id < SIGN_PLUS)
+        detail = WIDTH * 5 / 2;
+    SetRect(&r, 0, 0, width, height - 25);
+    detail_view(target, &r, detail, x * detail / WIDTH, y * detail / WIDTH, state, id);
     SetRect(&r, 0, height - 25, width, height);
     FillRect(target, &r, GetSysColorBrush(COLOR_WINDOW));
     pen = CreatePen(PS_SOLID, 1, GetSysColor(COLOR_WINDOWTEXT));

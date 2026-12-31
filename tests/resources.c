@@ -139,6 +139,113 @@ static void operator_tools(HWND w)
     fresh();
     project(0);
 }
+static void manual_entry(HWND w)
+{
+    const char *q;
+    BYTE saved[SIGN_MINUS + 1];
+    POINT center;
+    int x, y, i;
+    command(w, FIT);
+    UpdateWindow(w);
+    command(w, TYPE_COMMAND);
+    for (q = "22891346"; *q; q++)
+        edit_bank(w, *q, 0);
+    if (strcmp(draft.digits, "221346") || run.cpu.command)
+        errors++;
+    edit_bank(w, VK_BACK, 0);
+    edit_bank(w, VK_NUMPAD5, 0);
+    edit_bank(w, '1', 0);
+    if (strcmp(draft.digits, "221345") || zoom)
+        errors++;
+    edit_bank(w, VK_RETURN, 0);
+    if (run.cpu.command != 0221345 || draft.width)
+        errors++;
+    command(w, STEP);
+    if (run.cpu.pc != 01345)
+        errors++;
+    memcpy(saved, run.panel.key, sizeof saved);
+    command(w, TYPE_COMMAND);
+    edit_bank(w, '7', 0);
+    edit_bank(w, VK_ESCAPE, 0);
+    if (memcmp(saved, run.panel.key, sizeof saved))
+        errors++;
+    command(w, TYPE_NUMBER);
+    edit_bank(w, VK_SUBTRACT, 0);
+    edit_bank(w, VK_LEFT, 0);
+    edit_bank(w, VK_TAB, 0);
+    edit_bank(w, VK_NUMPAD5, 0);
+    edit_bank(w, VK_LEFT, 0);
+    edit_bank(w, VK_DELETE, 0);
+    for (i = 1; i < 11; i++)
+        edit_bank(w, VK_RIGHT, 0);
+    edit_bank(w, VK_NUMPAD3, 0);
+    edit_bank(w, VK_RETURN, 0);
+    if (ural1_print(&run.cpu).value != ((UINT64_C(1) << 35) | 3))
+        errors++;
+    run.cpu.device = URAL1_PUNCH;
+    command(w, TYPE_COMMAND);
+    if (draft.width)
+        errors++;
+    run.cpu.device = 0;
+    run.cpu.stop = 0;
+    command(w, TYPE_NUMBER);
+    if (draft.width)
+        errors++;
+    fresh();
+    project(0);
+    command(w, ACTUAL);
+    UpdateWindow(w);
+    center.x = page[0] / 2 + 23;
+    center.y = page[1] / 2 + 15;
+    x = offset[0] + center.x;
+    y = offset[1] + center.y;
+    wheel_zoom(w, 60, center);
+    if (zoom != 100)
+        errors++;
+    wheel_zoom(w, 60, center);
+    if (zoom != 125 || abs(4 * (offset[0] + center.x) - 5 * x) > 5 ||
+        abs(4 * (offset[1] + center.y) - 5 * y) > 5)
+        errors++;
+    wheel_zoom(w, -120, center);
+    if (zoom != 100)
+        errors++;
+    command(w, FIT);
+    UpdateWindow(w);
+}
+static void paper_selection(HWND w)
+{
+    struct ural1_event ev = {0};
+    HWND paper, box, follow;
+    int i, first;
+    DWORD range;
+    ev.output = URAL1_PRINT;
+    ev.perforate = 1;
+    for (i = 0; i < 256; i++)
+        if (!print_event(&ev))
+            errors++;
+    print_view(1);
+    paper = FindWindow("PrinterView", NULL);
+    box = GetDlgItem(paper, 1);
+    follow = FindWindowEx(paper, NULL, "BUTTON", "Follow output");
+    if (!box || !follow) {
+        errors++;
+        return;
+    }
+    SendMessage(box, EM_SETSEL, 24, 42);
+    SendMessage(box, EM_SCROLLCARET, 0, 0);
+    first = SendMessage(box, EM_GETFIRSTVISIBLELINE, 0, 0);
+    print_event(&ev);
+    print_view(0);
+    range = SendMessage(box, EM_GETSEL, 0, 0);
+    if (LOWORD(range) != 24 || HIWORD(range) != 42 || SendMessage(follow, BM_GETCHECK, 0, 0) ||
+        first != SendMessage(box, EM_GETFIRSTVISIBLELINE, 0, 0))
+        errors++;
+    SendMessage(follow, BM_CLICK, 0, 0);
+    if (!SendMessage(follow, BM_GETCHECK, 0, 0) || SendMessage(box, EM_GETLINECOUNT, 0, 0) != 2)
+        errors++;
+    ShowWindow(paper, SW_HIDE);
+    SetFocus(w);
+}
 static void exercise(HWND window)
 {
     FILE *log;
@@ -146,6 +253,8 @@ static void exercise(HWND window)
     exercising = 1;
     fixtures(window);
     operator_tools(window);
+    manual_entry(window);
+    paper_selection(window);
     if (group_focus(-1, 0) != DIGIT || group_focus(-1, 1) != WATCH || group_focus(47, 0) != 48 ||
         group_focus(48, 1) != DIGIT || group_focus(WATCH_RESET, 0) != DIGIT)
         errors++;

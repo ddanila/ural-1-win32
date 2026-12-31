@@ -9,8 +9,76 @@ static int hover = -1, focus_key = -1, pressed = -1, status = 1, suspended;
 static DWORD frame;
 static HDC cache;
 static HBITMAP image, original;
-enum { TOOLBAR = 1200, ANIMATE, GUARD, REMEMBER, FORGET, RECENT };
+enum {
+    SOUND = 1196,
+    TYPE_COMMAND,
+    TYPE_NUMBER,
+    MAGNIFY,
+    TOOLBAR = 1200,
+    ANIMATE,
+    GUARD,
+    REMEMBER,
+    FORGET,
+    RECENT
+};
+/* Only the display copy sees uncommitted input. Blank columns transfer as zero,
+   exactly like released keys on the desk. */
+static struct {
+    int width, column, sign, full;
+    char digits[13];
+} draft;
+static int bank_start(void) { return draft.width == 12 ? 48 : 0; }
+static int can_type(int number)
+{
+    return !example.active && run.cpu.stop && !run.erase &&
+           available(number ? ENTER_RIGHT : ENTER_LEFT);
+}
+static void preview_bank(ConsoleState *next)
+{
+    int i, base = bank_start();
+    memset(next->key + base, 0, draft.width * 8 + (base ? 2 : 0));
+    if (draft.sign)
+        next->key[draft.sign] = 1;
+    for (i = 0; i < draft.width; i++)
+        if (draft.digits[i] != '_')
+            next->key[base + i * 8 + draft.digits[i] - '0'] = 1;
+}
 static HMENU recent_menu;
+static int magnify, wheel_delta;
+static UINT old_wheel;
+static void loupe(HWND w, HDC dc, int left, int top, const ConsoleState *state)
+{
+    POINT pt;
+    RECT box;
+    int x, y, wide = min(240, page[0]), high = min(160, page[1]);
+    int size = min(4 * WIDTH, extent[0] * 2);
+    if (!GetCursorPos(&pt) || WindowFromPoint(pt) != w || !ScreenToClient(w, &pt) ||
+        pt.x < max(0, left) || pt.y < max(0, top) || pt.x >= min(page[0], left + extent[0]) ||
+        pt.y >= min(page[1], top + extent[1]))
+        return;
+    x = pt.x + wide + 18 <= page[0] ? pt.x + 18 : pt.x - wide - 18;
+    y = max(0, min(page[1] - high, pt.y - high / 2));
+    {
+        HDC buffer = CreateCompatibleDC(dc);
+        HBITMAP bitmap = buffer ? CreateCompatibleBitmap(dc, wide, high) : NULL;
+        HGDIOBJ old = bitmap ? SelectObject(buffer, bitmap) : NULL;
+        if (old) {
+            SetRect(&box, 0, 0, wide, high);
+            detail_view(buffer, &box, size, ((pt.x - left) * size + extent[0] / 2) / extent[0],
+                        ((pt.y - top) * size + extent[0] / 2) / extent[0], state, -1);
+            FrameRect(buffer, &box, GetStockObject(BLACK_BRUSH));
+            InflateRect(&box, -1, -1);
+            FrameRect(buffer, &box, GetStockObject(WHITE_BRUSH));
+            BitBlt(dc, x, y, wide, high, buffer, 0, 0, SRCCOPY);
+            SelectObject(buffer, old);
+        }
+        if (bitmap)
+            DeleteObject(bitmap);
+        if (buffer)
+            DeleteDC(buffer);
+    }
+}
+
 static int toolbar, guard, key_down = -1, toolbar_height;
 static HWND tools[7];
 static const int bar_commands[] = {RUN, STOP_KEY, STEP, PAPER, DRIVES, DEBUGGER, HELP};
@@ -35,7 +103,8 @@ static void arrange_tools(HWND w, int width, int y)
 #define GUIDE_HEIGHT 112
 static int strip(void)
 {
-    return (toolbar ? toolbar_height : 0) + (status ? 44 : 0) + (example.active ? GUIDE_HEIGHT : 0);
+    return (toolbar ? toolbar_height : 0) + ((status || draft.width) ? 44 : 0) +
+           (example.active ? GUIDE_HEIGHT : 0);
 }
 static void release(void)
 {
@@ -217,6 +286,17 @@ static void status_bar(HDC dc, RECT r)
     }
     if (run.changed && r.right >= 900)
         strcat(line, "   |   Magnetic tape unsaved");
+    if (draft.width) {
+        sprintf(line, "%s   %s%s    Column %d of %d", bank_start() ? "Number" : "Command",
+                draft.sign == SIGN_MINUS  ? "-"
+                : draft.sign == SIGN_PLUS ? "+"
+                                          : "",
+                draft.digits, draft.column + 1, draft.width);
+        sprintf(info,
+                "0-7  Digit    %sArrows  Move    Backspace / Del  Clear    Enter  Transfer    Esc  "
+                "Cancel",
+                bank_start() ? "+/-  Sign    " : "");
+    }
     r.left = 9;
     r.right -= 8;
     r.top += 3;
@@ -262,6 +342,8 @@ static void paint(HWND w)
     int x, y;
     GetClientRect(w, &client);
     motion(&next, GetTickCount());
+    if (draft.width)
+        preview_bank(&next);
     if (key_down >= 0)
         next.pressed = key_down;
     r = client;
@@ -308,18 +390,29 @@ static void paint(HWND w)
             dc, &outline,
             GetSysColorBrush(hover >= 0 && !available(hover) ? COLOR_GRAYTEXT : COLOR_HIGHLIGHT));
     }
-    if (focus_key >= 0 && GetFocus() == w) {
+    if (draft.width) {
+        int key = bank_start() + draft.column * 8;
+        RECT col;
+        UnionRect(&col, hits + key, hits + key + 7);
+        FrameRect(dc, &col, GetSysColorBrush(COLOR_HIGHLIGHT));
+        InflateRect(&col, 1, 1);
+        FrameRect(dc, &col, GetSysColorBrush(COLOR_HIGHLIGHT));
+    } else if (focus_key >= 0 && GetFocus() == w) {
         RECT f = hits[focus_key];
+        InflateRect(&f, 2, 2);
+        DrawFocusRect(dc, &f);
         InflateRect(&f, 2, 2);
         DrawFocusRect(dc, &f);
     }
     guide_cue(dc);
+    if (magnify)
+        loupe(w, dc, x, y, &next);
     if (toolbar) {
         r.top = r.bottom;
         r.bottom += toolbar_height;
         FillRect(dc, &r, GetSysColorBrush(COLOR_BTNFACE));
     }
-    if (status)
+    if (status || draft.width)
         status_bar(dc, client);
     EndPaint(w, &ps);
 }
@@ -352,9 +445,13 @@ static void change_focus(HWND w, int reverse)
 {
     RECT f;
     int i;
-    if (GetKeyState(VK_CONTROL) < 0)
-        focus_key = group_focus(focus_key, reverse);
-    else {
+    if (GetKeyState(VK_CONTROL) < 0) {
+        int next = group_focus(focus_key, reverse);
+        /* Keep the same digit when jumping directly between banks. */
+        if (focus_key >= 0 && focus_key < SIGN_PLUS && next < SIGN_PLUS)
+            next += focus_key % 8;
+        focus_key = next;
+    } else {
         if (focus_key < 0)
             focus_key = reverse ? 0 : CONTROLS - 1;
         focus_key = (focus_key + (reverse ? -1 : 1) + CONTROLS) % CONTROLS;
@@ -375,8 +472,12 @@ static void menus(HWND w)
     for (i = REAL_MODE; i <= FAST_MODE; i++)
         CheckMenuItem(menu, i, MF_BYCOMMAND | (i == REAL_MODE + (int)run.speed ? MF_CHECKED : 0));
 #define CHECK(id, flag) CheckMenuItem(menu, id, MF_BYCOMMAND | ((flag) ? MF_CHECKED : 0))
+    EnableMenuItem(menu, TYPE_COMMAND, MF_BYCOMMAND | (can_type(0) ? MF_ENABLED : MF_GRAYED));
+    EnableMenuItem(menu, TYPE_NUMBER, MF_BYCOMMAND | (can_type(1) ? MF_ENABLED : MF_GRAYED));
     CHECK(STATUS, status);
+    CHECK(SOUND, sound_enabled());
     CHECK(TOOLBAR, toolbar);
+    CHECK(MAGNIFY, magnify);
     CHECK(ANIMATE, animations);
     CHECK(GUARD, guard);
     CHECK(REMEMBER, keep_history);
@@ -443,6 +544,128 @@ static void display(HWND w, DWORD now)
     debugger(0);
     InvalidateRect(w, NULL, FALSE);
 }
+static void cancel_entry(HWND w)
+{
+    if (!draft.width)
+        return;
+    draft.width = 0;
+    if (!status)
+        layout(w);
+    InvalidateRect(w, NULL, FALSE);
+}
+static void show_column(HWND w)
+{
+    int key = bank_start() + draft.column * 8, i;
+    RECT col;
+    if (dirty)
+        UpdateWindow(w);
+    UnionRect(&col, hits + key, hits + key + 7);
+    for (i = 0; i < 2; i++) {
+        int lo = i ? col.top : col.left, hi = i ? col.bottom : col.right;
+        if (lo < 2 || hi > page[i] - 2)
+            scroll(w, i, SB_THUMBPOSITION, offset[i] + (lo + hi - page[i]) / 2);
+    }
+    InvalidateRect(w, NULL, FALSE);
+}
+static void begin_entry(HWND w, int number)
+{
+    if (!can_type(number)) {
+        message("Stop the operator console and clear interlocks before typing.");
+        return;
+    }
+    focus_key = hover = lens = key_down = -1;
+    draft.width = number ? 12 : 6;
+    memset(draft.digits, '_', draft.width);
+    draft.digits[draft.width] = 0;
+    draft.full = draft.column = draft.sign = 0;
+    if (!status)
+        layout(w);
+    show_column(w);
+}
+static void commit_entry(HWND w)
+{
+    int i, base = bank_start();
+    DWORD now = GetTickCount();
+    if (can_type(base)) {
+        action(base ? CLEAR_RIGHT : CLEAR_LEFT, now);
+        for (i = 0; i < draft.width; i++)
+            if (draft.digits[i] != '_')
+                action(base + i * 8 + draft.digits[i] - '0', now);
+        if (draft.sign)
+            action(draft.sign, now);
+        action(base ? ENTER_RIGHT : ENTER_LEFT, now);
+        sound_event(SND_KEY);
+        message(base ? "Number transferred." : "Command transferred.");
+    } else
+        message("Entry canceled. Transfer unavailable.");
+    cancel_entry(w);
+    display(w, now);
+}
+static int edit_bank(HWND w, WPARAM key, LPARAM flags)
+{
+    int digit;
+    if (!draft.width || GetKeyState(VK_CONTROL) < 0)
+        return 0;
+    if (key >= VK_NUMPAD0 && key <= VK_NUMPAD9)
+        key = key - VK_NUMPAD0 + '0';
+    if (key >= '0' && key <= '7') {
+        if (draft.full || (flags & 0x40000000))
+            return 1;
+        sound_event(SND_KEY);
+        digit = (int)key - '0';
+        draft.digits[draft.column] = (char)('0' + digit);
+        if (draft.column + 1 < draft.width)
+            draft.column++;
+        else
+            draft.full = 1;
+    } else
+        switch (key) {
+        case VK_RETURN:
+            commit_entry(w);
+            return 1;
+        case VK_ESCAPE:
+            cancel_entry(w);
+            return 1;
+        case VK_TAB:
+            draft.column =
+                (draft.column + (GetKeyState(VK_SHIFT) < 0 ? draft.width - 1 : 1)) % draft.width;
+            break;
+        case VK_RIGHT:
+            if (draft.column + 1 < draft.width)
+                draft.column++;
+            break;
+        case VK_LEFT:
+            if (draft.column)
+                draft.column--;
+            break;
+        case VK_BACK:
+            if (!draft.full && draft.column)
+                draft.column--;
+        case VK_DELETE:
+            draft.digits[draft.column] = '_';
+            break;
+        case VK_ADD:
+        case VK_OEM_PLUS:
+            if (bank_start())
+                draft.sign = SIGN_PLUS;
+            break;
+        case VK_SUBTRACT:
+        case VK_OEM_MINUS:
+            if (bank_start())
+                draft.sign = SIGN_MINUS;
+            break;
+        case '8':
+        case '9':
+        case VK_SPACE:
+            return 1;
+        default:
+            return 0;
+        }
+    if (key == VK_LEFT || key == VK_RIGHT || key == VK_TAB || key == VK_DELETE || key == VK_BACK)
+        draft.full = 0;
+    show_column(w);
+    return 1;
+}
 static void center_item(HWND w, int item, int enlarge)
 {
     RECT f;
@@ -499,6 +722,8 @@ static void command(HWND w, int id)
 {
     int size = extent[0] * 100 / WIDTH;
     const char *question = risk(id);
+    if (id != MAGNIFY)
+        cancel_entry(w);
     if (question) {
         int answer;
         suspended++;
@@ -533,6 +758,23 @@ static void command(HWND w, int id)
     case FORGET:
         memset(recent, 0, sizeof recent);
         break;
+    case SOUND:
+        if (sound_enabled())
+            sound_close();
+        else if (!sound_open())
+            message("No wave output device. Mechanical sounds are off.");
+        else {
+            sound_event(SND_KEY);
+            message("Illustrative mechanical sounds on.");
+        }
+        break;
+    case TYPE_COMMAND:
+    case TYPE_NUMBER:
+        begin_entry(w, id == TYPE_NUMBER);
+        break;
+    case MAGNIFY:
+        magnify = !magnify;
+        break;
     case TOOLBAR:
         toolbar = !toolbar;
         layout(w);
@@ -561,7 +803,7 @@ static void command(HWND w, int id)
         library_command(id);
         break;
     case RESET_LAYOUT:
-        zoom = toolbar = 0;
+        zoom = toolbar = magnify = 0;
         status = 1;
         focus_key = -1;
         views_reset();
@@ -620,8 +862,19 @@ static void command(HWND w, int id)
     default:
         if (id >= OPEN_P)
             tape_command(id);
-        else
+        else {
+            if (available(id)) {
+                if ((id >= POWER && id < DRUM_LOCK) || id == INITIAL || id == RUN ||
+                    id == STOP_KEY || id == RESET || id == POWER_OFF || id == RESTORE_POWER)
+                    sound_event(SND_RELAY);
+                else if (id < CONTROLS)
+                    sound_event((id >= DRUM_LOCK && id < INITIAL) ||
+                                        (id >= REPEAT_KEY && id <= DIAL2)
+                                    ? SND_LEVER
+                                    : SND_KEY);
+            }
             action(id, GetTickCount());
+        }
     }
     display(w, GetTickCount());
 }
@@ -629,6 +882,10 @@ static int shortcut(WPARAM key)
 {
     if (GetKeyState(VK_CONTROL) < 0) {
         switch (key) {
+        case 'K':
+            return TYPE_COMMAND;
+        case 'N':
+            return TYPE_NUMBER;
         case 'D':
             return DEBUGGER;
         case 'O':
@@ -642,6 +899,8 @@ static int shortcut(WPARAM key)
         }
     }
     switch (key) {
+    case VK_F2:
+        return MAGNIFY;
     case VK_F1:
         return HELP;
     case VK_F5:
@@ -727,10 +986,41 @@ static void context_menu(HWND w, LPARAM lp)
     else if (cmd)
         command(w, cmd);
 }
+/* The original IntelliMouse driver passes the signed delta in wParam.
+   Later drivers use the high word of WM_MOUSEWHEEL. */
+static void wheel_zoom(HWND w, int delta, POINT pt)
+{
+    int i, anchor[2], size, steps;
+    if (pt.x < 0 || pt.y < 0 || pt.x >= page[0] || pt.y >= page[1] || !extent[0])
+        return;
+    wheel_delta += delta;
+    steps = wheel_delta / 120;
+    wheel_delta %= 120;
+    if (!steps)
+        return;
+    for (i = 0; i < 2; i++)
+        anchor[i] =
+            (offset[i] + (i ? pt.y : pt.x) - max(0, (page[i] - extent[i]) / 2)) * 10000 / extent[0];
+    size = extent[0] * 100 / WIDTH;
+    zoom = max(25, min(400, 25 * ((steps > 0 ? size / 25 : (size + 24) / 25) + steps)));
+    layout(w);
+    for (i = 0; i < 2; i++)
+        scroll(w, i, SB_THUMBPOSITION, (anchor[i] * extent[0] + 5000) / 10000 - (i ? pt.y : pt.x));
+}
 static LRESULT CALLBACK window_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
 {
     int id;
     DWORD now;
+    if (msg == 0x020A || (old_wheel && msg == old_wheel)) {
+        POINT pt;
+        pt.x = (short)LOWORD(lp);
+        pt.y = (short)HIWORD(lp);
+        if (msg == old_wheel)
+            GetCursorPos(&pt);
+        if (WindowFromPoint(pt) == w && ScreenToClient(w, &pt))
+            wheel_zoom(w, msg == old_wheel ? (short)wp : (short)HIWORD(wp), pt);
+        return 0;
+    }
     switch (msg) {
     case WM_GETMINMAXINFO:
         ((MINMAXINFO *)lp)->ptMinTrackSize.x = 600;
@@ -774,6 +1064,7 @@ static LRESULT CALLBACK window_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
             }
         }
         advance(now);
+        sound_tick();
         if (now - frame >= (run.cpu.stop ? 125UL : 50UL)) {
             frame = now;
             display(w, now);
@@ -784,6 +1075,8 @@ static LRESULT CALLBACK window_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         scroll(w, msg == WM_VSCROLL, LOWORD(wp), HIWORD(wp));
         return 0;
     case WM_MOUSEMOVE:
+        if (magnify)
+            InvalidateRect(w, NULL, FALSE);
         if (locating) {
             POINT now_at;
             if (GetCursorPos(&now_at) && parked.x == now_at.x && parked.y == now_at.y)
@@ -804,6 +1097,7 @@ static LRESULT CALLBACK window_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
             SetCursor(LoadCursor(NULL, available(id) ? IDC_CROSS : IDC_NO));
         return 0;
     case WM_LBUTTONDOWN:
+        cancel_entry(w);
         locating = 0;
         SetFocus(w);
         focus_key = -1;
@@ -822,6 +1116,7 @@ static LRESULT CALLBACK window_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         }
         return 0;
     case WM_CONTEXTMENU:
+        cancel_entry(w);
         context_menu(w, lp);
         return 0;
     case WM_KEYUP:
@@ -829,6 +1124,8 @@ static LRESULT CALLBACK window_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
             break;
     case WM_SETFOCUS:
     case WM_KILLFOCUS:
+        if (msg == WM_KILLFOCUS)
+            cancel_entry(w);
         key_down = -1;
         InvalidateRect(w, NULL, FALSE);
         return 0;
@@ -850,6 +1147,11 @@ static LRESULT CALLBACK window_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
             command(w, id);
         return 0;
     case WM_KEYDOWN:
+        if (edit_bank(w, wp, lp))
+            return 0;
+        if ((lp & 0x40000000) &&
+            (wp == VK_F2 || (GetKeyState(VK_CONTROL) < 0 && (wp == 'K' || wp == 'N'))))
+            return 0;
         if (wp == VK_ESCAPE) {
             key_down = -1;
             run.alert[0] = run.note[0] = 0;
@@ -909,6 +1211,7 @@ static LRESULT CALLBACK window_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
                        MB_YESNO | MB_ICONQUESTION) != IDYES)
             return 0;
         if (safe_to_close()) {
+            pref_write("Sounds", sound_enabled());
             pref_write("Toolbar", toolbar);
             pref_write("Confirm", guard);
             pref_write("Animations", animations);
@@ -926,6 +1229,7 @@ static LRESULT CALLBACK window_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         if (example.active)
             end_example(GetTickCount());
         KillTimer(w, 1);
+        sound_close();
         release();
         debug_close();
         tools_close();
@@ -972,6 +1276,9 @@ static HMENU menu_bar(void)
     ITEM(STEP, "Step\tF7");
     ITEM(TACT, "One tact\tF8");
     SEP;
+    ITEM(TYPE_COMMAND, "Type command...\tCtrl+K");
+    ITEM(TYPE_NUMBER, "Type number...\tCtrl+N");
+    SEP;
     ITEM(REAL_MODE, "R&eal time");
     ITEM(SLOW_MODE, "&Slow");
     ITEM(FAST_MODE, "&Fast");
@@ -1003,7 +1310,9 @@ static HMENU menu_bar(void)
     ITEM(PAPER, "&Printer\tCtrl+P");
     ITEM(DEBUGGER, "&Debugger...\tCtrl+D");
     ITEM(DRIVES, "&Tape drives");
+    ITEM(MAGNIFY, "&Magnifier\tF2");
     ITEM(TOOLBAR, "Tool&bar");
+    ITEM(SOUND, "Mechanical so&unds");
     ITEM(ANIMATE, "A&nimations");
     ITEM(STATUS, "&Status bar");
     SEP;
@@ -1038,6 +1347,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPSTR args, int show)
     if (!w)
         return 1;
     desk_window = w;
+    old_wheel = RegisterWindowMessage("MSWHEEL_ROLLMSG");
     views_init();
     toolbar = pref_read("Toolbar", 0, 0, 1);
     animations = pref_read("Animations", 1, 0, 1);
@@ -1054,6 +1364,8 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPSTR args, int show)
         return 1;
     project(GetTickCount());
     paper_preferences(0);
+    if (pref_read("Sounds", 0, 0, 1) && !sound_open())
+        message("Audio unavailable. Mechanical sounds are off.");
     ShowWindow(w, show == SW_SHOWMINIMIZED ? show : view_show(V_DESK));
     layout(w);
     if (zoom) {

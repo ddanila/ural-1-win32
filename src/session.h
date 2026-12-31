@@ -54,6 +54,12 @@ typedef struct {
     uint64_t due;
     char name[2][MAX_PATH], note[180], alert[180];
 } Session;
+enum { SND_KEY = 1, SND_LEVER = 2, SND_RELAY = 4, SND_PRINT = 8, SND_FEED = 16, SND_TAPE = 32 };
+int sound_open(void);
+int sound_enabled(void);
+void sound_close(void);
+void sound_tick(void);
+void sound_event(unsigned event);
 extern int animations;
 extern Session run;
 extern HWND desk_window;

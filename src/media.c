@@ -269,42 +269,89 @@ static uint64_t travel(int mag)
         pos += m->elapsed - m->tape_started - m->lag[mag];
     return pos;
 }
+static void roller(HDC dc, int x, int y, int phase)
+{
+    static const int spoke[] = {0, 4, 7, 8, 7, 4, 0, -4, -7, -8, -7, -4};
+    int i;
+    Ellipse(dc, x - 11, y - 11, x + 12, y + 12);
+    Ellipse(dc, x - 8, y - 8, x + 9, y + 9);
+    for (i = 0; i < 12; i += 4) {
+        MoveToEx(dc, x, y, NULL);
+        LineTo(dc, x + spoke[(phase + i) % 12], y - spoke[(phase + i + 3) % 12]);
+    }
+    Ellipse(dc, x - 2, y - 2, x + 3, y + 3);
+}
 static void transport(HDC dc, int mag)
 {
     int y = mag ? 210 : 76, x, k;
     int mounted = (mag ? m->magnetic.zones : m->punched.zones) != NULL;
     int active = m->device && (m->device != URAL1_PUNCH) == mag;
-    int phase = animations ? (int)((travel(mag) / 6000000) % 12) : 0;
+    int phase = mounted && animations ? (int)((travel(mag) / 6000000) % 12) : 0;
+    int paused = active && m->stop;
     RECT r;
-    SetRect(&r, 22, y - 20, 502, y + 20);
     HGDIOBJ old = SelectObject(dc, GetStockObject(WHITE_BRUSH));
+    SetRect(&r, 22, y - 20, 502, y + 20);
     FillRect(dc, &r, GetStockObject(WHITE_BRUSH));
     FrameRect(dc, &r, GetStockObject(BLACK_BRUSH));
     if (mounted) {
-        RoundRect(dc, 32, y - 13, 492, y + 14, 26, 26);
-        RoundRect(dc, 38, y - 7, 486, y + 8, 14, 14);
-        for (x = 56 + phase; x < 470; x += 12) {
+        RoundRect(dc, 30, y - 15, 494, y + 16, 31, 31);
+        RoundRect(dc, 34, y - 10, 490, y + 11, 21, 21);
+        for (x = 61 + phase; x < 461; x += 12) {
             if (!mag) {
-                Ellipse(dc, x, y - 12, x + 4, y - 8);
-                Ellipse(dc, 522 - x, y + 9, 526 - x, y + 13);
+                Ellipse(dc, x, y - 14, x + 4, y - 10);
+                Ellipse(dc, 520 - x, y + 11, 524 - x, y + 15);
             } else {
-                MoveToEx(dc, x, y - 13, NULL);
-                LineTo(dc, x - 4, y - 7);
-                MoveToEx(dc, 522 - x, y + 7, NULL);
-                LineTo(dc, 526 - x, y + 13);
+                MoveToEx(dc, x, y - 15, NULL);
+                LineTo(dc, x - 4, y - 10);
+                MoveToEx(dc, 520 - x, y + 10, NULL);
+                LineTo(dc, 524 - x, y + 15);
             }
+        }
+        for (k = 0; k < 2; k++) {
+            x = k ? 427 : 94;
+            MoveToEx(dc, x - 6, y - 4, NULL);
+            LineTo(dc, x + 5, y);
+            LineTo(dc, x - 6, y + 4);
+            MoveToEx(dc, x - 12, y, NULL);
+            LineTo(dc, x + 5, y);
         }
     }
     for (k = 0; k < 2; k++) {
-        x = k ? 478 : 45;
-        Ellipse(dc, x - 7, y - 7, x + 8, y + 8);
-        Ellipse(dc, x - 2, y - 2, x + 3, y + 3);
+        roller(dc, k ? 478 : 45, y, phase);
+        x = k ? 375 : 149;
+        Ellipse(dc, x - 5, y - 9, x + 6, y + 2);
+        Ellipse(dc, x - 2, y - 6, x + 3, y - 1);
+        RoundRect(dc, x - 8, y + 7, x + 9, y + 18, 5, 5);
     }
     SelectObject(dc, GetStockObject(active ? BLACK_BRUSH : WHITE_BRUSH));
-    RoundRect(dc, 249, y - 17, 275, y - 4, 4, 4);
-    if (active && !m->seeking && m->length) {
-        SetRect(&r, 60, y - 2, 60 + 400 * min(m->progress, m->length) / m->length, y + 3);
+    RoundRect(dc, 244, y - 18, 280, y - 3, 6, 6);
+    SelectObject(dc, GetStockObject(WHITE_BRUSH));
+    for (k = 0; k < (mag ? 2 : 5); k++) {
+        x = mag ? 254 + 12 * k : 249 + 6 * k;
+        RoundRect(dc, x, y - 15, x + (mag ? 5 : 3), y - 6, 2, 2);
+    }
+    if (active) {
+        if (paused) {
+            SetRect(&r, 112, y - 6, 116, y + 6);
+            FillRect(dc, &r, GetStockObject(BLACK_BRUSH));
+            SetRect(&r, 119, y - 6, 123, y + 6);
+            FillRect(dc, &r, GetStockObject(BLACK_BRUSH));
+        }
+        if (!m->seeking && m->length) {
+            SetRect(&r, 166, y + 1, 358, y + 7);
+            FrameRect(dc, &r, GetStockObject(BLACK_BRUSH));
+            SetRect(&r, 167, y + 2, 167 + 190 * min(m->progress, m->length) / m->length, y + 6);
+            FillRect(dc, &r, GetStockObject(BLACK_BRUSH));
+        }
+    }
+    if (mag && mounted && !m->magnetic.writable) {
+        RoundRect(dc, 394, y - 8, 403, y + 3, 7, 7);
+        SetRect(&r, 392, y - 2, 405, y + 7);
         FillRect(dc, &r, GetStockObject(BLACK_BRUSH));
+    }
+    if (active && m->device == URAL1_RECORD) {
+        SelectObject(dc, GetStockObject(BLACK_BRUSH));
+        Ellipse(dc, 392, y - 6, 403, y + 5);
     }
     SelectObject(dc, old);
 }
@@ -450,13 +497,15 @@ void drives_view(int open)
         SendMessage(buttons[6], BM_SETCHECK, protected_tape, 0);
     }
     if (m->device)
-        sprintf(text,
-                "%s   |   %s zone %04o   |   %u / %u halves\r\nFinish the transfer or reset before "
-                "changing tapes.",
-                m->device == URAL1_PUNCH  ? "Punched input"
-                : m->device == URAL1_PLAY ? "Playback"
-                                          : "Recording",
-                m->seeking ? "Seeking" : "Transfer", m->zone, m->progress, m->length);
+        sprintf(
+            text,
+            "%s%s   |   %s zone %04o   |   %u / %u halves\r\nFinish the transfer or reset before "
+            "changing tapes.",
+            m->stop ? "Paused   |   " : "",
+            m->device == URAL1_PUNCH  ? "Punched input"
+            : m->device == URAL1_PLAY ? "Playback"
+                                      : "Recording",
+            m->seeking ? "Seeking" : "Transfer", m->zone, m->progress, m->length);
     else
         strcpy(text, m->stop ? (run.changed ? "Unsaved recording. Ctrl+S saves the magnetic tape."
                                             : "Idle. Rewind returns a tape to its start.")

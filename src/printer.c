@@ -10,7 +10,7 @@ typedef struct {
     int waiting, follow, opened;
     FILE *archive;
     char archive_path[MAX_PATH];
-    unsigned long count, page, shown;
+    unsigned long count, page, shown, seen;
 } Spool;
 static Spool operator_roll = {.follow = 1}, example_roll;
 static Spool *roll = &operator_roll;
@@ -126,20 +126,24 @@ static void clear_roll(void)
     }
     roll->archive = NULL;
     roll->waiting = 0;
-    roll->count = roll->page = roll->shown = 0;
+    roll->count = roll->page = roll->shown = roll->seen = 0;
     run.failed = 0;
     roll->follow = 1;
 }
 static void caption(void)
 {
-    char title[150];
+    char title[150], follow[40];
     HMENU menu = GetMenu(window);
     sprintf(title, "Printer - %lu %s", roll->count, roll->count == 1 ? "line" : "lines");
     SetWindowText(window, title);
     InvalidateRect(window, NULL, FALSE);
+    if (!roll->follow && roll->count > roll->seen)
+        sprintf(follow, "Paused (+%lu new)", roll->count - roll->seen);
+    else
+        strcpy(follow, roll->follow ? "Follow" : "Paused");
+    CheckMenuItem(menu, FOLLOW, MF_BYCOMMAND | (roll->follow ? MF_CHECKED : 0));
     sprintf(title, "Page %lu of %lu   |   %s %u   |   %s   |   %s", roll->page + 1, last_page() + 1,
-            run.cpu.count_groups ? "Groups" : "Counter", run.cpu.print_count,
-            roll->follow ? "Follow" : "Paused",
+            run.cpu.count_groups ? "Groups" : "Counter", run.cpu.print_count, follow,
             roll->waiting ? "Save pending lines" : "[P] Perforated");
     SetWindowText(footer, title);
     EnableWindow(prev_button, roll->page > 0);
@@ -153,6 +157,7 @@ static void caption(void)
 /* The gutter tracks EDIT rows without putting any decoration into the text. */
 static BYTE punched_rows[ROWS];
 static int visible_rows;
+static Spool *displayed;
 static void stationery(HWND w, HDC dc)
 {
     RECT r, area;
@@ -169,6 +174,14 @@ static void stationery(HWND w, HDC dc)
         x = side ? r.right - 32 : 8;
         SetRect(&area, x, 8, x + 24, r.bottom);
         FillRect(dc, &area, sheet);
+        x += side ? 23 : 0;
+        MoveToEx(dc, x, 8, NULL);
+        LineTo(dc, x, r.bottom);
+        if (first == 0) {
+            MoveToEx(dc, x, 8, NULL);
+            LineTo(dc, x + (side ? -22 : 22), 8);
+        }
+        x -= side ? 23 : 0;
         for (row = first, y = 8; y + tm.tmHeight <= r.bottom; row++, y += tm.tmHeight) {
             int k, mid = y + tm.tmHeight / 2;
             int edge = x + (side ? 17 : 7);
@@ -178,7 +191,10 @@ static void stationery(HWND w, HDC dc)
                 MoveToEx(dc, seam, y + k, NULL);
                 LineTo(dc, seam, y + k + 2);
             }
-            if (!(row % 32)) {
+            if (row == ROWS) {
+                MoveToEx(dc, x, y, NULL);
+                LineTo(dc, x + 24, y);
+            } else if (!(row % 32)) {
                 for (k = 0; k < 24; k += 4) {
                     MoveToEx(dc, x + k, y, NULL);
                     LineTo(dc, x + k + 2, y);
@@ -223,6 +239,7 @@ static void refresh(void)
         warning("Cannot read the printer spool.");
         return;
     }
+    displayed = roll;
     visible_rows = n;
     for (i = 0; i < n; i++) {
         punched_rows[i] = !strncmp(rows[i], "[P] ", 4);
@@ -231,12 +248,15 @@ static void refresh(void)
     *at = 0;
     painting = 1;
     SetWindowText(edit, text);
+    if (!roll->follow)
+        SendMessage(edit, EM_SETSEL, 0, 0);
     if (roll->follow) {
         SendMessage(edit, EM_SETSEL, at - text, at - text);
         SendMessage(edit, EM_SCROLLCARET, 0, 0);
     }
+    if (roll->page == last_page())
+        roll->seen = roll->count;
     caption();
-    CheckMenuItem(GetMenu(window), FOLLOW, MF_BYCOMMAND | (roll->follow ? MF_CHECKED : 0));
     painting = 0;
     roll->shown = roll->count;
 }
@@ -282,7 +302,6 @@ static LRESULT CALLBACK paper_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
             if (HIWORD(wp) == EN_VSCROLL && !painting && GetFocus() == edit) {
                 roll->follow = 0;
                 caption();
-                CheckMenuItem(GetMenu(w), FOLLOW, MF_BYCOMMAND | MF_UNCHECKED);
             }
             return 0;
         }
@@ -398,7 +417,18 @@ void print_view(int open)
     }
     if (!window)
         return;
-    if (open || (roll->follow && roll->count != roll->shown && IsWindowVisible(window)))
+    /* Pause before a refresh can discard the selection, including across
+       a 256-line boundary or during a mouse drag. */
+    if (displayed == roll && roll->follow && IsWindowVisible(window) && !painting) {
+        DWORD range = SendMessage(edit, EM_GETSEL, 0, 0);
+        if (LOWORD(range) != HIWORD(range) ||
+            (GetCapture() == edit && roll->count != roll->shown)) {
+            roll->follow = 0;
+            caption();
+        }
+    }
+    if ((open && (roll->follow || displayed != roll || !visible_rows)) ||
+        (roll->follow && roll->count != roll->shown && IsWindowVisible(window)))
         refresh();
     else if (previous != run.cpu.print_count || groups != run.cpu.count_groups ||
              roll->count != roll->shown) {

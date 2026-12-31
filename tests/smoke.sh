@@ -8,6 +8,7 @@ if [[ $# == 0 ]]; then
         wine32 build/compare.exe build/wat.bin
         cmp build/host.bin build/wat.bin
         wine32 build/operator.exe
+        wine32 build/effects.exe
         wine32 build/jobs.exe
         wine32 build/inspect.exe
         wine32 build/stress.exe

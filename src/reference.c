@@ -11,15 +11,17 @@ static const struct {
      "Press Shift+F5 with Division mounted. Look for 320000000000 on the printer and a halt at "
      "0016. F5 runs, F6 stops, F7 steps and F8 advances one tact.\r\n\r\nTab selects a control. "
      "Ctrl+Tab changes groups. Space operates the selection. Right-click or Shift+F10 opens its "
-     "menu. Use 1 and the arrows to inspect captions, 0 to fit.",
+     "menu. F2 toggles the magnifier. Zoom with the wheel or + and -. Press 0 to fit.",
      INITIAL},
     {"Printer and paper",
      "Ctrl+P opens the roll. The arrow marks the newest line. [P] and three bars mark perforation. "
-     "Scroll to suspend following. View > Last page resumes it.\r\n\r\nCopy takes the selection or "
+     "Select text or scroll to pause following. The footer counts new lines. View > Last page "
+     "resumes it.\r\n\r\nCopy takes the selection or "
      "current page. Save all writes the entire roll including pending lines. Tear off clears it.",
      PRINT_SUM},
     {"Tape drives",
-     "Ctrl+O opens punched tape. The schematic shows movement and transfer progress. Stop with F6 "
+     "Ctrl+O opens punched tape. The schematic shows travel and progress. Two bars mean paused, a "
+     "dot means recording and a padlock means protected. Stop with F6 "
      "before changing tapes. Finish a transfer or use Ctrl+R to abandon it.\r\n\r\nChoose File > "
      "New blank magnetic tape, then Programs > Magnetic recording. Load with Shift+F5, save with "
      "Ctrl+S, reopen the recording and load Magnetic playback.",
@@ -52,10 +54,23 @@ static const struct {
      "layout brings windows back on screen.",
      STOP_KEY},
     {"Keyboard entry",
-     "Select one octal digit per column, left to right. The left bank enters commands and the "
+     "While stopped, Ctrl+K types a command and Ctrl+N types a number. Use 0-7, arrows, Backspace "
+     "and Delete. Use + or - for the number sign. Blank columns are zero. Enter transfers, Esc "
+     "cancels.\r\n\r\nSelect one octal digit per column, left to right. The left bank enters "
+     "commands and the "
      "right enters numbers. The upper side key releases the bank and the lower transfers it. Try "
      "221345 on the command bank, transfer, then F7.",
-     ENTER_LEFT}};
+     ENTER_LEFT},
+    {"Magnifier and zoom",
+     "Press F2 and point at a caption to see an enlarged drawing. The magnifier follows the "
+     "pointer without blocking clicks. Use the wheel to zoom around the pointer or press 1 for "
+     "actual size. Press 0 to fit the desk.",
+     DIAL1},
+    {"Mechanical sounds",
+     "View > Mechanical sounds enables synthesized switches, relays, tape motion and printing. "
+     "These effects are illustrative. With no compatible wave output device the machine runs "
+     "silently.",
+     RUN}};
 #define TOPICS ((int)(sizeof topics / sizeof topics[0]))
 #define TOTAL (TOPICS + CONTROLS + LAMPS)
 static int selected;

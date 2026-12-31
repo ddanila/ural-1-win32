@@ -6,6 +6,11 @@ Open the image for the 1920 × 1080 view. In the program, press **1**
 to see the drawing at its design size. Pan with the arrow keys, use
 **+** for finer detail and press **0** to fit both plates. [F1 help](help.png) follows the active window.
 
+Press **F2** to inspect captions while keeping the whole console in view.
+Here the lens shows the initial start and reset buttons.
+
+![Magnified transport buttons](magnifier.png)
+
 ## Reading the drawings
 
 The signal panel follows Smolnikov (1961), foldout II.7, scan M329.
@@ -49,6 +54,7 @@ bit was on for only part of the display interval.
 
 | Task | Views |
 | --- | --- |
+| Type a command | [221345 before transfer](entry.png) · [Signed number](number.png) |
 | Load and print | [Tape drives](drives.png) · [Printer](paper.png) |
 | Try an example | [Library](library.png) · [Listing](listing.png) · [Guided Addition](guide.png) |
 | Inspect execution | [Drum](debugger.png) · [Following the program counter](mapped.png) · [Trace](trace.png) · [Breakpoints](rules.png) |
@@ -58,6 +64,10 @@ choose **Locate on console**. The [context menu](context.png) can copy
 the whole counter. The [optional toolbar](toolbar.png) sits below the desk.
 
 ## Windows 95
+
+Compare [keyboard entry at 640 × 480](win95-entry.png) with the
+[magnifier at 1024 × 768](win95-magnifier.png). Both use the same
+built-in lettering as the Wine views.
 
 The [16-color printer](win95.png) shows plain and perforated
 lines together. In the [tape window](win95-transfer.png), Division is paused

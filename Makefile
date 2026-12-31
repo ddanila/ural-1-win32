@@ -3,7 +3,7 @@ export PATH := $(WATCOM)/binl64:$(PATH)
 export INCLUDE := $(WATCOM)/h:$(WATCOM)/h/nt
 CORE = third_party/dac-emulation/machines/ural1
 FLAGS = -q -bt=nt -3r -fpc -os -w4 -we -za99 -i=$(CORE)
-COMMON = build/views.obj build/cpu.obj build/session.obj build/media.obj build/printer.obj build/decks.obj build/debug.obj build/snapshot.obj build/catalog.obj build/example.obj
+COMMON = build/sound.obj build/views.obj build/cpu.obj build/session.obj build/media.obj build/printer.obj build/decks.obj build/debug.obj build/snapshot.obj build/catalog.obj build/example.obj
 EXE = build/URAL1.EXE
 .PHONY: all clean check run bootstrap
 all: $(EXE)
@@ -38,7 +38,7 @@ $(EXE): build/reference.obj build/inspector.obj build/library.obj build/main.obj
 run: all
 	wine32 $(EXE)
 
-check: all build/inspect.exe build/jobs.exe build/stress.exe build/operator.exe build/compare.exe build/reference
+check: all build/effects.exe build/inspect.exe build/jobs.exe build/stress.exe build/operator.exe build/compare.exe build/reference
 	python3 tests/check.py $(EXE)
 	bash tests/smoke.sh
 
@@ -83,3 +83,7 @@ build/lettering.h: src/lettering.py src/lettering.txt | build
 	python3 src/lettering.py
 
 build/draw.obj build/stress.exe: build/lettering.h
+
+build/effects.exe: tests/effects.c src/sound.c src/session.h src/console.h $(CORE)/ural1.h | build
+	wcc386 $(FLAGS) -fo=build/effects.obj -fr=build/effects.err $<
+	wlink system nt option quiet,stack=262144 name $@ file build/effects.obj
