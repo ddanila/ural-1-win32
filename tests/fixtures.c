@@ -94,6 +94,12 @@ static void fixtures(HWND window)
     {
         static const BYTE steps[] = {0, 20, 80, 150, 255};
         ConsoleState saved = run.panel;
+        run.panel.pressed = 7;
+        snapshot("digit");
+        run.panel.pressed = ADDRESS_ENABLE;
+        snapshot("lever");
+        run.panel.pressed = DIAL1;
+        snapshot("selector");
         run.panel.pressed = INITIAL;
         run.panel.key[ERASE_LEFT] = run.panel.key[ERASE_RIGHT] = 1;
         run.panel.key[ADDRESS_ENABLE] = run.panel.key[MAG_LOCK] = 1;

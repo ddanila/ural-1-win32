@@ -24,7 +24,7 @@ enum {
     STOP_TARGET,
     END_ID
 };
-static HWND win, regbox, header, footer, controls[END_ID - DRUM], keys[4];
+static HWND trace_info, win, regbox, header, footer, controls[END_ID - DRUM], keys[4];
 #define W(id) controls[(id) - DRUM]
 static int tab = DRUM, expanded, follow = 1, tail = 1;
 static DWORD refreshed;
@@ -53,12 +53,14 @@ static void arrange(void)
     GetClientRect(win, &r);
     w = r.right;
     h = r.bottom;
-    y = expanded ? 151 : 76;
+    y = expanded && tab != TRACE ? 151 : 76;
     place(regbox, 12, 7, w - 24, y - 9);
     for (i = DRUM; i <= DETAIL; i++)
         place(W(i), 8 + (i - DRUM) * 108, y, 104, 25);
     place(header, 11, y + 30, w - 22, 18);
-    place(W(GRID), 8, y + 50, w - 16, h - y - 151);
+    place(W(GRID), 8, y + 50, w - 16, h - y - 151 - (tab == TRACE ? 72 : 0));
+    place(trace_info, 12, h - 169, w - 24, 72);
+    ShowWindow(trace_info, tab == TRACE ? SW_SHOW : SW_HIDE);
     place(footer, 11, h - 96, w - 22, 20);
     for (i = ADDR; i < END_ID; i++)
         ShowWindow(W(i), SW_HIDE);
@@ -153,7 +155,19 @@ static void draw_item(DRAWITEMSTRUCT *d)
     FillRect(d->hDC, &d->rcItem, GetSysColorBrush(selected ? COLOR_HIGHLIGHT : COLOR_WINDOW));
     if (n >= rows())
         return;
-    row_text(n, line);
+    if (tab == TRACE) {
+        Entry *e = history(n);
+        char cmd[40];
+        decode(cmd, e->cmd);
+        sprintf(line, "%8u %04o %06o %-12s %5u %9lu %7lu %s", e->seq, e->pc, e->cmd, cmd, e->tacts,
+                (unsigned long)(e->start / 1000000), (unsigned long)((e->end - e->start) / 1000000),
+                e->stop     ? "Stop"
+                : e->writes ? "Write"
+                : e->output ? "Output"
+                : e->device ? "Tape"
+                            : "");
+    } else
+        row_text(n, line);
     if (!selected && tab == DRUM) {
         if (n == machine->pc)
             fg = RGB(0, 0, 180);
@@ -217,6 +231,42 @@ static void update_grid(void)
     }
     InvalidateRect(W(GRID), NULL, FALSE);
 }
+static void trace_selection(void)
+{
+    int n = selection_index();
+    char text[640], a[16], b[16], c[16], d[16], *p;
+    Entry *e;
+    if (n < 0 || (unsigned)n >= dbg->count) {
+        set_label(trace_info, "No completed instructions. F7 steps or F5 runs.");
+        return;
+    }
+    e = history(n);
+    octal(a, e->before.s, 13);
+    octal(b, e->before.r, 12);
+    octal(c, e->after.s, 13);
+    octal(d, e->after.r, 12);
+    p = text + sprintf(text,
+                       "Before  S %s   R %s   F %04o   Flags %02X\r\nAfter   S %s   R %s   F %04o  "
+                       " Flags %02X\r\n",
+                       a, b, e->before.f, e->before.flags, c, d, e->after.f, e->after.flags);
+    if (e->writes)
+        p += sprintf(p, "Write %04o-%04o   ", e->first, e->last);
+    if (e->device)
+        p += sprintf(p, "%s zone %04o   ",
+                     e->device == 1   ? "Punch"
+                     : e->device == 2 ? "Play"
+                                      : "Record",
+                     e->zone);
+    if (e->output)
+        p += sprintf(p, "%s   ", e->output == URAL1_FEED ? "Feed" : "Print");
+    if (e->idle)
+        p += sprintf(p, "%s   ", e->idle == URAL1_IDLE_SKIP ? "Skip" : "Retry");
+    if (e->stop)
+        p += sprintf(p, "Stop %u   ", e->stop);
+    if (e->stage)
+        strcpy(p, e->stage == 1 ? "Translation" : "Execution");
+    set_label(trace_info, text);
+}
 static void update_view(void)
 {
     int i;
@@ -236,7 +286,7 @@ static void update_view(void)
             reason());
     if (e->tacts)
         p += sprintf(p, "   |   In progress %04o %06o, tact %u", e->pc, e->cmd, e->tacts);
-    if (expanded)
+    if (expanded && tab != TRACE)
         sprintf(p,
                 "\r\nSign %u   R sign %u   Extra S %02o / R %02o   Control %04o\r\nDevice %u   "
                 "Zone %04o   Start %04o   Progress %u/%u   Seek %u\r\nTape positions (ms)   "
@@ -245,18 +295,17 @@ static void update_view(void)
                 m->start, m->progress, m->length, m->seeking,
                 (unsigned long)(m->punched_position / 1000000),
                 (unsigned long)(m->magnetic_position / 1000000));
-    if (expanded) {
+    if (expanded && tab != TRACE) {
         int n = selection_index();
         unsigned code = tab == DRUM && n >= 0 && n < 2048 ? m->drum[n] : m->command;
         unsigned op = (code >> 12) & 037;
         sprintf(s + strlen(s), "\r\n%s  %s", operations[op], descriptions[op]);
     }
     set_label(regbox, s);
-    set_label(header,
-              tab == DRUM ? "Flags Address   Octal     Instruction     Full word"
-              : tab == TRACE
-                  ? "     No. PC   Word   Instruction  Tacts S             R            F   Flags"
-                  : " Enabled   Type       Address (octal)");
+    set_label(header, tab == DRUM ? "Flags Address   Octal     Instruction     Full word"
+                      : tab == TRACE
+                          ? "     No. PC   Word   Instruction  Tacts  Start ms  +ms     Event"
+                          : " Enabled   Type       Address (octal)");
     if (tab == DRUM)
         strcpy(s, "> PC   B Execute   W Write   * Changed    Octal address or range");
     else if (tab == TRACE)
@@ -278,13 +327,16 @@ static void update_view(void)
     for (i = 0; i < 4; i++)
         EnableWindow(keys[i], available(GetDlgCtrlID(keys[i])));
     update_grid();
+    if (tab == TRACE)
+        trace_selection();
 }
 static void select_tab(int id)
 {
     int i;
     tab = id;
+    EnableWindow(W(DETAIL), tab != TRACE);
     SendMessage(W(GRID), LB_RESETCONTENT, 0, 0);
-    SendMessage(W(GRID), LB_SETHORIZONTALEXTENT, tab == TRACE ? 1900 : 0, 0);
+    SendMessage(W(GRID), LB_SETHORIZONTALEXTENT, 0, 0);
     for (i = DRUM; i <= RULES; i++)
         SendMessage(W(i), BM_SETSTATE, i == tab, 0);
     arrange();
@@ -506,6 +558,7 @@ void debugger(int open)
         wc.lpszClassName = "UralInspector";
         wc.lpfnWndProc = inspect_proc;
         wc.hInstance = GetModuleHandle(NULL);
+        wc.hIcon = LoadIcon(wc.hInstance, MAKEINTRESOURCE(1));
         wc.hCursor = LoadCursor(NULL, IDC_ARROW);
         wc.hbrBackground = GetSysColorBrush(COLOR_BTNFACE);
         RegisterClass(&wc);
@@ -514,13 +567,15 @@ void debugger(int open)
                          (sw - w) / 2, (sh - h) / 3, w, h, desk_window, NULL, wc.hInstance, NULL);
         if (!win)
             return;
+        view_attach(win, V_DEBUG);
+        trace_info = make("STATIC", "", 0, SS_LEFT | SS_NOPREFIX);
         regbox = make("STATIC", "", 0, SS_LEFT | SS_NOPREFIX);
         header = make("STATIC", "", 0, SS_LEFT);
         footer = make("STATIC", "", 0, SS_LEFT);
         button(DRUM, "&Drum");
         button(TRACE, "&Trace");
         button(RULES, "&Breakpoints");
-        button(DETAIL, "Details");
+        button(DETAIL, expanded ? "Less" : "Details");
         make("LISTBOX", "", GRID,
              WS_BORDER | WS_VSCROLL | WS_HSCROLL | WS_TABSTOP | LBS_NOTIFY | LBS_OWNERDRAWFIXED |
                  LBS_NOINTEGRALHEIGHT);
@@ -545,13 +600,14 @@ void debugger(int open)
         keys[1] = button(STOP_KEY, "Stop F6");
         keys[2] = button(STEP, "Step F7");
         keys[3] = button(TACT, "Tact F8");
-        select_tab(DRUM);
+        select_tab(tab);
     }
     update_view();
     if (open) {
-        ShowWindow(win, SW_SHOWNORMAL);
+        if (!IsWindowVisible(win) || IsIconic(win))
+            ShowWindow(win, view_show(V_DEBUG));
         SetForegroundWindow(win);
-        SetFocus(W(ADDR));
+        SetFocus(W(tab == TRACE ? GRID : ADDR));
         SendMessage(W(ADDR), EM_SETSEL, 0, -1);
     }
 }
@@ -577,4 +633,23 @@ int debugger_message(MSG *msg)
         }
     }
     return IsDialogMessage(win, msg);
+}
+
+void debug_preferences(int save)
+{
+    if (save > 0) {
+        pref_write("DebuggerTab", tab - DRUM);
+        pref_write("Details", expanded);
+        pref_write("FollowPC", follow);
+        pref_write("TraceTail", tail);
+    } else {
+        tab = DRUM + (save ? 0 : pref_read("DebuggerTab", 0, 0, 2));
+        expanded = save ? 0 : pref_read("Details", 0, 0, 1);
+        follow = save ? 1 : pref_read("FollowPC", 1, 0, 1);
+        tail = save ? 1 : pref_read("TraceTail", 1, 0, 1);
+        if (win) {
+            select_tab(tab);
+            set_label(W(DETAIL), expanded ? "Less" : "Details");
+        }
+    }
 }

@@ -4,7 +4,7 @@
 
 Open the image for the 1920 × 1080 view. In the program, press **1**
 to see the drawing at its design size. Pan with the arrow keys, use
-**+** for finer detail and press **0** to fit both plates.
+**+** for finer detail and press **0** to fit both plates. [F1 help](help.png) follows the active window.
 
 ## Reading the drawings
 
@@ -51,7 +51,7 @@ bit was on for only part of the display interval.
 | --- | --- |
 | Load and print | [Tape drives](drives.png) · [Printer](paper.png) |
 | Try an example | [Library](library.png) · [Listing](listing.png) · [Guided Addition](guide.png) |
-| Inspect execution | [Drum](debugger.png) · [Following the program counter](mapped.png) · [Trace](trace.png) |
+| Inspect execution | [Drum](debugger.png) · [Following the program counter](mapped.png) · [Trace](trace.png) · [Breakpoints](rules.png) |
 
 ## Windows 95
 

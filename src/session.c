@@ -11,6 +11,7 @@ void octal(char *s, uint64_t v, int n)
         v >>= 3;
     }
 }
+void warning(const char *s) { lstrcpyn(run.alert, s, sizeof run.alert); }
 void message(const char *s)
 {
     lstrcpyn(run.note, s, sizeof run.note);
@@ -68,6 +69,7 @@ void fresh(void)
     memset(p->key, 0, sizeof p->key);
     cancel_erase();
     run.flash = 0;
+    run.alert[0] = 0;
     p->selector[0] = 3;
     p->selector[1] = 0;
     ural1_reset(m);
@@ -124,7 +126,7 @@ static void consume(struct ural1_event e, DWORD now)
     if ((e.output || e.listing || e.result) && !print_event(&e)) {
         run.failed = 1;
         ural1_pause(m);
-        message("Printer full. Save all to include pending lines, then tear off paper.");
+        warning("Printer full. Save all to include pending lines, then tear off paper.");
     }
 }
 static const char *blocked(int id)
@@ -367,7 +369,7 @@ static void bits(int id, int count, uint64_t v, const uint64_t *lit)
 {
     int i;
     for (i = 0; i < count; i++) {
-        if (lit && run.exposure.total && !m->stop)
+        if (lit && run.speed != SLOW && run.exposure.total && !m->stop)
             p->lamp[id + i] = (BYTE)((lit[i] * 255 + run.exposure.total - 1) / run.exposure.total);
         else
             p->lamp[id + i] = ((v >> i) & 1) ? 255 : 0;

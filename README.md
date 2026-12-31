@@ -23,8 +23,13 @@ to inspect a stable value.
 Hover over a Russian control for an English hint, switch position or
 pending entry. Unavailable controls have lighter outlines. The status bar
 explains the interlock. Click to operate, or use Tab, Shift+Tab and Space.
-Dragging off a button before releasing cancels the press. F1 opens the
-operating instructions.
+Dragging off a button before releasing cancels the press. F1 explains the active window or lesson.
+Use Ctrl+Tab to jump between the two digit banks, side keys, power,
+media interlocks, transport, address stops, print controls, transfer
+switches, inspection switches, voltage selectors and clock.
+Ctrl+Shift+Tab goes back one group. Escape clears keyboard focus or
+acknowledges a persistent warning. Check the second status line for
+suggested recovery steps after a stop.
 
 At 1024 × 768 both plates fit together. Use **1** and the arrow keys to
 read the finest inscriptions. Zoom keeps the focused key or the center
@@ -43,6 +48,15 @@ small screens.
 | Ctrl+P | Show printer paper |
 | 0 / 1 | Fit window / actual size at 1800 × 1080 |
 | + / − / arrows | Zoom / scroll |
+
+### Remembering the layout
+
+On a normal exit, the application writes `URAL1.INI` beside the executable.
+It remembers window positions and sizes, zoom and scroll, status bar
+visibility, printer following and debugger views. **View → Reset layout**
+restores the original arrangement. Settings are optional on read-only media.
+Copy the executable alone for a clean setup. A new launch still starts
+with Division in Real time. Save a session to keep machine state.
 
 **Machine** defaults to Real time. Slow separates steps for inspection.
 Fast runs in batches. The status bar shows machine time in every mode.
@@ -91,8 +105,10 @@ or **Run to**. F9 toggles an execution breakpoint on the selected row.
 even if the value stays the same. Up to 128 rules can be stored. **Cancel
 run** in Breakpoints disarms a temporary destination.
 
-**Trace** retains the latest 4,096 completed instructions. Scroll right
-for the register changes, timing, write range and events. Each register
+**Trace** retains the latest 4,096 completed instructions. Select an
+instruction to compare its before and after registers directly below
+the list. The row shows the start and duration in milliseconds. The
+detail area also reports writes, device events and stops. Each register
 group gives S, R, F and hexadecimal flag bits. **Export** saves the retained
 rows. **Record to file** starts a new continuous text log from the next
 completed instruction. Choose **Stop recording** to close it. The status
@@ -136,7 +152,7 @@ to finish. The printer shows octal `17`, or 15 in decimal.
 
 Open **Programs → Software library** to search 105 cases by title, ID,
 source or variant. Filter by category or check **Available to run** for
-the 16 programs marked **>**. The other 89 entries describe research
+the 16 programs marked **[Run]**. The other 89 **[Ref]** entries describe research
 runs. Their replay commands belong to the separate research project.
 
 [![Software library](docs/library.png)](docs/library.png)
@@ -187,8 +203,8 @@ Saving preserves data and representable cell counts. Unused trailing
 cells after a shorter overwrite and input comments have no saved representation.
 
 The [printer](docs/paper.png) shows 256 lines per page. Its footer
-shows the current page, counter and whether the view follows new output. Use its View menu to navigate or
-resume following new output. Copy takes the selection or current page.
+shows the current page, counter and whether the view follows new output. Use Previous and Next to read older pages.
+Choose Follow output or View → Last page to return to live printing. Copy takes the selection or current page.
 **Save all as text** exports every page. Tear off clears the roll after
 confirmation. Closing the printer hides it. Exiting the application
 discards the paper. Save any wanted output first.

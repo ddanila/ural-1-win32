@@ -13,6 +13,7 @@ enum Action {
     LARGER,
     SMALLER,
     STATUS,
+    RESET_LAYOUT,
     ABOUT,
     HELP,
     EXIT_APP,
@@ -51,12 +52,13 @@ typedef struct {
     DWORD warm_start, watch_start, held, erase_start, flash_start;
     DWORD last_ms, slow_ms, notice_ms;
     uint64_t due;
-    char name[2][MAX_PATH], note[180];
+    char name[2][MAX_PATH], note[180], alert[180];
 } Session;
 extern Session run;
 extern HWND desk_window;
 extern const char *program_names[PROGRAMS];
 extern char *programs[PROGRAMS];
+void warning(const char *text);
 void message(const char *text);
 void rebase(DWORD now);
 void action(int id, DWORD now);
@@ -73,6 +75,7 @@ int mount_text(int magnetic, const char *name, const char *text);
 int tape_command(int id);
 int safe_to_close(void);
 int tape_enabled(int id);
+int paper_message(MSG *msg);
 int drive_message(MSG *msg);
 void drives_view(int open);
 void print_view(int open);
@@ -82,4 +85,15 @@ int choose_file(HWND owner, char *path, int kind, int save);
 int save_file(HWND owner, const char *path, int (*writer)(FILE *));
 int save_zones(FILE *out);
 int save_text(FILE *out);
+enum ViewId { V_DESK, V_PAPER, V_DRIVES, V_LIBRARY, V_LISTING, V_DEBUG, VIEW_COUNT };
+void views_init(void);
+void views_reset(void);
+void views_save(void);
+void view_attach(HWND w, int id);
+int view_show(int id);
+int view_help(HWND source, int guided);
+int pref_read(const char *key, int fallback, int low, int high);
+void pref_write(const char *key, int value);
+void debug_preferences(int save);
+void paper_preferences(int save);
 #endif

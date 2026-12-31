@@ -40,6 +40,7 @@ GetCommandLineA
 GetCommandLineW
 GetConsoleMode
 GetCurrentThreadId
+GetCursorPos
 GetDC
 GetDeviceCaps
 GetDlgCtrlID
@@ -58,6 +59,7 @@ GetModuleHandleA
 GetOEMCP
 GetOpenFileNameA
 GetParent
+GetPrivateProfileStringA
 GetProcAddress
 GetSaveFileNameA
 GetStdHandle
@@ -69,6 +71,8 @@ GetTempFileNameA
 GetTempPathA
 GetTickCount
 GetVersion
+GetWindowPlacement
+GetWindowRect
 GetWindowTextA
 GlobalAlloc
 GlobalFree
@@ -80,6 +84,7 @@ IsDialogMessageA
 IsIconic
 IsWindowEnabled
 IsWindowVisible
+IsZoomed
 KillTimer
 LineTo
 LoadCursorA
@@ -125,6 +130,7 @@ SetUnhandledExceptionFilter
 SetWindowTextA
 ShowScrollBar
 ShowWindow
+SystemParametersInfoA
 TextOutA
 TranslateMessage
 UnhandledExceptionFilter
@@ -134,6 +140,7 @@ VirtualAlloc
 VirtualFree
 VirtualQuery
 WideCharToMultiByte
+WindowFromPoint
 WriteConsoleA
 WriteFile
 lstrcmpiA

@@ -34,3 +34,9 @@ print(res, "zoom, pan, About, maximize, repaint, division, stepping and exit pas
 assert changes(frame("trace"), frame("rules")) > 1000
 assert changes(frame("debugger"), frame("mapped")) > 1000
 print(res, "debugger, execution breakpoint, mapped listing and trace passed")
+
+if res == "1024x768":
+    for name in ("printer", "drives", "library", "listing", "guide", "trace"):
+        base = "division" if name == "printer" else name
+        assert changes(frame(base), frame(name+"-help")) > 5000, name
+    print("Context help in six views passed")

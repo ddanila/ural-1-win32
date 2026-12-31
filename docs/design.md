@@ -31,9 +31,8 @@ run from left to right with the digit as the index within a column.
 Zoom and scroll change the viewport. A compatible bitmap caches only
 the viewport, with incremental lamp and clock updates. A client dimension
 above 4096 pixels or a failed allocation switches to direct drawing.
-The [drafting alphabet](../src/lettering.txt) supplies three raster sizes
-(3 × 5, 4 × 7 and 5 × 7) and a stroke drawing for each glyph. A narrow
-caption can stretch the smallest strike to seven rows. At ten pixels high
+The [drafting alphabet](../src/lettering.txt) supplies four raster sizes
+(3 × 5, 3 × 7, 4 × 7 and 5 × 7) and a stroke drawing for each glyph. At ten pixels high
 with at least seven pixels of pitch the renderer switches to polylines.
 At the smallest sizes it omits long captions that cannot fit. A Python build step
 flattens the DAC plate curves into integer coordinates for GDI. No SVG
@@ -145,10 +144,46 @@ asks before replacing the console. Restored tape names are informational.
 The normal magnetic Save command requests a new destination. Session
 storage uses the same temporary-file replacement as magnetic saves.
 
+## Presentation review
+
+The [console details](gallery.md) follow the 1961 foldouts II.7 and II.8.
+The small keyboard numerals and dense Cyrillic captions use a dedicated
+seven-row condensed alphabet. The lamp sockets gain dark facets at larger
+scales. The switch handle shortens during a press and a latched digit
+keeps an underline. The clock hands, selector pointers and meter screw
+remain readable in the two palette modes. These are drawing conventions.
+
+The [DAC worker](https://github.com/ddanila/dac/blob/8ff4344/src/ural/worker.js)
+accumulates exposure over machine time. The native renderer converts each
+fraction to a byte and selects one of four lit shades. A frame without
+new tacts keeps the preceding exposure. Slow and stopped frames sample
+the current bits, including immediately after a speed change.
+The [book panel](https://github.com/ddanila/dac/blob/8ff4344/src/ural/main.js)
+combines magnetic reading and writing and separates perforation from
+printing. Windows holds the print or perforation indication for 160 ms
+so short events are visible. This interval is a UI choice.
+
+Real mode budgets machine time against wall time. One tact may run ahead
+during a mechanical wait. The next batch waits for the budget to catch
+up. After a stall longer than 500 ms the native loop budgets only 50 ms.
+The [DAC supply](https://github.com/ddanila/dac/blob/8ff4344/src/ural/power.js)
+provides the warm-up convention of 150 seconds in Real and five seconds
+at the other speeds. The historical references and limits of this
+interpretation are listed above.
+
+The optional `[View]` section of `URAL1.INI` contains presentation state.
+Each window stores its normal rectangle and maximize flag. On launch
+the rectangle is clamped to the available work area. The INI is written
+in one pass on exit. Both Windows 95 displays restored a zoomed, scrolled
+view on relaunch and saved fit mode after Reset layout. Each view is
+created on demand. The debugger displays compact trace rows and uses
+the selected history entry for the comparison below them. Copy, export
+and recording retain the complete text format.
+
 ## Verification
 
 Run `make check` from the repository root. The Watcom executable is a
-445,952-byte i386 Windows GUI program with subsystem version 4.0.
+459,264-byte i386 Windows GUI program with subsystem version 4.0.
 All four 16- and 32-pixel icon images at 4 and 8 bits per pixel are checked in the executable.
 The import audit covers KERNEL32, USER32, GDI32 and COMDLG32. The
 object checks cover the CPU, session, storage, printer, renderer and
@@ -162,15 +197,16 @@ window code. A physical 386 without an FPU remains untested.
 | Watcom example tests | 16 jobs, two tutorials, 16 byte-exact UTF-8 exports, injected failures and 24 session restores with unsaved tape and 300 lines of paper passed |
 | Watcom debugger and sessions | Decode, breakpoints, all 16 jobs with pauses, overlay mappings, 4,101-row recording, wraparound, failed recording, damaged files, paper and mid-transfer and division restores passed |
 | Wine debugger at all five resolutions | Debug example, pause at 0020, step to 0021 with listing follow, trace, rules and verified completion passed |
+| Wine layout tests | Settings round trip, off-screen window, invalid values, reset, unavailable INI and F1 help in six views |
 | Wine instrumented renderer | 32 resize and repaint cycles including four minimize and restore pairs, zero failed GDI releases and zero tracked objects left |
 | Windows 95 4.00.950, English | Launch, zoom, scroll, division, addition with single steps, recording, save, reopen, playback and exit at 640 × 480 with 16 colors |
 | Windows 95 at 1024 × 768 | [Division and printer](win95-print.png), zoom, pan, fit, [debugger at 0016](win95-debug.png), Era demo verification, return to Division, F1 and exit passed |
 | [Windows 95 library](win95-era.png) | Search, page two of square, both tutorials, lib-sqrt, era-demo, production, Return to console and exit passed |
-| [Windows 95 debugger](win95-trace.png) | Saved Addition at 0022, stepped, restored and resumed to 0026. Stopped the Era translator at 0020, followed two steps in the listing and resumed to Verified |
+| [Windows 95 debugger](win95-trace.png) | Division trace with before and after values. Saved Addition at 0022, stepped, restored and resumed to 0026. Stopped the Era translator at 0020, followed two steps in the listing and resumed to Verified |
 
-The instrumented build writes 22 fixed-clock frames to `build/fixture-*.png`
+The instrumented build writes 25 fixed-clock frames to `build/fixture-*.png`
 via the Pillow test. They cover power off, ready, command entry, running,
-interlock, print, halt, warm-up, held controls, five lens levels and twelve
+interlock, print, halt, warm-up, held controls, digit, lever and selector presses, five lens levels and twelve
 paired selector and meter settings. The test checks caption rectangles for
 overlap and clipping at 20 widths from 450 through 7200 pixels. It checks the centers
 of 212 controls and 161 signal lamps at fit size and at 25% intervals through 400%.

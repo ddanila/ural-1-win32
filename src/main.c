@@ -101,6 +101,31 @@ static void scroll(HWND w, int axis, int code, int thumb)
     dirty = 1;
     InvalidateRect(w, NULL, FALSE);
 }
+static const char *recovery(void)
+{
+    if (run.failed)
+        return "Save all paper, then tear off the roll to resume.";
+    if (run.power != 4 || example.active)
+        return "";
+    if (*dbg->hit && run.cpu.stop == URAL1_PAUSED)
+        return "Ctrl+D to inspect the stop. F5 resumes.";
+    switch (run.cpu.stop) {
+    case URAL1_ADDRESS:
+        return "Check the stop address switches. Ctrl+D opens the drum.";
+    case URAL1_OVERFLOW:
+        return "Check the accumulator and overflow latch in Debugger > Details.";
+    case URAL1_UNSUPPORTED:
+        return "Ctrl+D to inspect the instruction and operand range.";
+    case URAL1_INTERLOCK:
+        return "Check tape stop switches and mounted media in View > Tape drives.";
+    case URAL1_PROTECTED:
+        return "Check the write inhibit switches and magnetic tape protection.";
+    case URAL1_MEDIA_ERROR:
+        return "Check the mounted tape and requested zone in View > Tape drives.";
+    default:
+        return "";
+    }
+}
 static void status_bar(HDC dc, RECT r)
 {
     char line[280], info[360], num[15], dev[90] = "";
@@ -114,15 +139,15 @@ static void status_bar(HDC dc, RECT r)
         r.bottom -= GUIDE_HEIGHT;
     r.top = r.bottom - 44;
     FillRect(dc, &r, GetSysColorBrush(COLOR_BTNFACE));
-    old = SelectObject(dc, GetStockObject(DEFAULT_GUI_FONT));
+    old = SelectObject(dc, GetStockObject(ANSI_FIXED_FONT));
     SetBkMode(dc, TRANSPARENT);
     SetTextColor(dc, GetSysColor(COLOR_BTNTEXT));
     octal(num, m->s, 13);
-    sprintf(line, "%s   |   %s   |   PC %04o   Command %06o   S %s   |   %02u:%02u:%02u.%03u",
+    sprintf(line, "%-12s | %-4s | PC %04o   Command %06o   S %s   |   %02u:%02u:%02u.%03u",
             reason(), speeds[run.speed], m->pc, m->command, num, ms / 3600000, ms / 60000 % 60,
             ms / 1000 % 60, ms % 1000);
     if (r.right < 900)
-        sprintf(line, "%s%s  %s  PC %04o  C %06o  S %s  %02u:%02u:%02u.%03u",
+        sprintf(line, "%s%-12s  %-4s  PC %04o  C %06o  S %s  %02u:%02u:%02u.%03u",
                 run.changed ? "*MT " : "", reason(), speeds[run.speed], m->pc, m->command, num,
                 ms / 3600000, ms / 60000 % 60, ms / 1000 % 60, ms % 1000);
     if (m->device && r.right < 900)
@@ -131,12 +156,16 @@ static void status_bar(HDC dc, RECT r)
         sprintf(dev, "%s %s  zone %04o   %u/%u     ", names[m->device],
                 m->seeking ? "seeking" : "transfer", m->zone, m->progress, m->length);
     strcpy(info, dev);
-    if (run.note[0] && GetTickCount() - run.notice_ms < 2600)
+    if (*run.alert)
+        sprintf(info, "Esc dismiss    %s", run.alert);
+    else if (run.note[0] && GetTickCount() - run.notice_ms < 2600)
         strcat(info, run.note);
     else if (lens >= 0)
         lamp_hint(lens, info + strlen(info));
     else if (id >= 0)
         control_hint(id, info + strlen(info));
+    else if (*recovery())
+        strcat(info, recovery());
     else if (run.power == 2) {
         DWORD total = run.speed == REAL_TIME ? 150000UL : 5000UL;
         DWORD elapsed = GetTickCount() - run.warm_start;
@@ -150,10 +179,10 @@ static void status_bar(HDC dc, RECT r)
                 "   F1  Help",
                 m->punched.zones ? run.name[0] : "empty");
     if (r.right < 720) {
-        sprintf(line, "%s%s   %s   PC %04o   S %s   %u.%03u s", run.changed ? "*MT " : "", reason(),
-                speeds[run.speed], m->pc, num, ms / 1000, ms % 1000);
-        if (!m->device && id < 0 && lens < 0 && !example.active && run.power == 4 &&
-            (!run.note[0] || GetTickCount() - run.notice_ms >= 2600))
+        sprintf(line, "%s%-12s   %-4s   PC %04o   S %s   %u.%03u s", run.changed ? "*MT " : "",
+                reason(), speeds[run.speed], m->pc, num, ms / 1000, ms % 1000);
+        if (!*run.alert && !*recovery() && !m->device && id < 0 && lens < 0 && !example.active &&
+            run.power == 4 && (!run.note[0] || GetTickCount() - run.notice_ms >= 2600))
             sprintf(info, "Tape  %.36s    Shift+F5 Load    F5 Run    F6 Stop    F1 Help",
                     m->punched.zones ? run.name[0] : "empty");
     }
@@ -163,6 +192,7 @@ static void status_bar(HDC dc, RECT r)
     r.right -= 8;
     r.top += 3;
     DrawText(dc, line, -1, &r, DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+    SelectObject(dc, GetStockObject(DEFAULT_GUI_FONT));
     r.top += 20;
     DrawText(dc, info, -1, &r, DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
     SelectObject(dc, old);
@@ -243,13 +273,28 @@ static int locate(LPARAM lp, const RECT *rects, int count)
     return -1;
 }
 static int hit_test(LPARAM lp) { return locate(lp, hits, CONTROLS); }
+static int group_focus(int at, int reverse)
+{
+    static const int groups[] = {DIGIT,          48,        SIGN_PLUS, POWER,   DRUM_LOCK, INITIAL,
+                                 ADDRESS_ENABLE, BLOCK_PHI, TRANSFER,  INSPECT, DIAL1,     WATCH};
+    int i = 0, n = sizeof groups / sizeof *groups;
+    if (at < 0)
+        return groups[reverse ? n - 1 : 0];
+    while (i + 1 < n && groups[i + 1] <= at)
+        i++;
+    return groups[(i + (reverse ? n - 1 : 1)) % n];
+}
 static void change_focus(HWND w, int reverse)
 {
     RECT f;
     int i;
-    if (focus_key < 0)
-        focus_key = reverse ? 0 : CONTROLS - 1;
-    focus_key = (focus_key + (reverse ? -1 : 1) + CONTROLS) % CONTROLS;
+    if (GetKeyState(VK_CONTROL) < 0)
+        focus_key = group_focus(focus_key, reverse);
+    else {
+        if (focus_key < 0)
+            focus_key = reverse ? 0 : CONTROLS - 1;
+        focus_key = (focus_key + (reverse ? -1 : 1) + CONTROLS) % CONTROLS;
+    }
     f = hits[focus_key];
     for (i = 0; i < 2; i++) {
         int a = i ? f.top : f.left, b = i ? f.bottom : f.right;
@@ -322,6 +367,15 @@ static void command(HWND w, int id)
     case RESTART:
         library_command(id);
         break;
+    case RESET_LAYOUT:
+        zoom = 0;
+        status = 1;
+        focus_key = -1;
+        views_reset();
+        debug_preferences(-1);
+        paper_preferences(-1);
+        layout(w);
+        break;
     case FIT:
         zoom = 0;
         layout(w);
@@ -362,18 +416,22 @@ static void command(HWND w, int id)
                    "Ural-1 for Windows\nOperator console, 1957    No. 009\n\n"
                    "Drawn from Smolnikov (1961), figures II.7 and II.8.\n"
                    "Danila's Archive of Computing   |   dac-emulation\n"
-                   "Built with Open Watcom 2. See NOTICE.md for credits.\n\n"
+                   "Built with Open Watcom 2. See NOTICE.md for credits.\nView > Reset layout "
+                   "restores the default windows.\n\n"
                    "Press F1 for operating instructions.",
                    "About Ural-1", MB_OK | MB_ICONINFORMATION);
         break;
     case HELP:
+        if (example.active && view_help(w, 1))
+            break;
         if (GetSystemMetrics(SM_CYSCREEN) < 620) {
             MessageBox(
                 w,
                 "RUN A PROGRAM\nShift+F5   Load the mounted tape\nF5  Run     F6  Stop     Ctrl+R  "
                 "Reset\nF7  Step    F8  One tact\nPrograms > Tutorials guides each step.\n\n"
                 "INSPECT THE MACHINE\nCtrl+D   Debugger     Ctrl+P   Printer\nHover for English "
-                "hints. Tab selects a key.\nSpace presses it. Use 1 and the arrows\nfor "
+                "hints. Tab selects a key. Space presses it.\nCtrl+Tab jumps groups. Use 1 and the "
+                "arrows\nfor "
                 "inscriptions and 0 to fit the desk.\n\n"
                 "SAVE YOUR WORK\nCtrl+S   Save magnetic tape\nCtrl+O   Open punched tape\nStop "
                 "before saving a session from File.",
@@ -387,7 +445,8 @@ static void command(HWND w, int id)
                    "Programs > Tutorials guides each step. Software library includes Debug.\n\n"
                    "INSPECT THE MACHINE\n"
                    "Ctrl+D  Debugger     Ctrl+R  Reset     Ctrl+P  Printer\n"
-                   "Hover for register values and English hints. Tab and Space operate keys.\n"
+                   "Hover for register values and English hints. Tab selects a key. Space presses "
+                   "it.\nCtrl+Tab jumps groups. Shift reverses direction.\n"
                    "0  Fit     1  Actual size     + / -  Zoom     Arrow keys  Scroll\n"
                    "Enter one digit per column. Left is command, right is number.\n"
                    "Lower side key transfers, upper releases. Try 221345, transfer, F7.\n"
@@ -489,6 +548,13 @@ static LRESULT CALLBACK window_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         if (suspended || !IsWindowEnabled(w))
             return 0;
         now = GetTickCount();
+        if (hover >= 0 || lens >= 0) {
+            POINT pt;
+            if (GetCursorPos(&pt) && WindowFromPoint(pt) != w) {
+                hover = lens = -1;
+                InvalidateRect(w, NULL, FALSE);
+            }
+        }
         advance(now);
         if (now - frame >= (run.cpu.stop ? 125UL : 50UL)) {
             frame = now;
@@ -547,14 +613,30 @@ static LRESULT CALLBACK window_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
             command(w, id);
         return 0;
     case WM_KEYDOWN:
+        if (wp == VK_ESCAPE) {
+            run.alert[0] = run.note[0] = 0;
+            focus_key = hover = lens = -1;
+            if (GetCapture() == w)
+                ReleaseCapture();
+            InvalidateRect(w, NULL, FALSE);
+            return 0;
+        }
         if (wp == VK_TAB) {
             change_focus(w, GetKeyState(VK_SHIFT) < 0);
             return 0;
         }
         if (wp == VK_SPACE && focus_key >= 0) {
             hover = lens = -1;
-            if (!(lp & 0x40000000))
-                command(w, focus_key);
+            if (!(lp & 0x40000000)) {
+                int key = focus_key;
+                if (available(key)) {
+                    pressed = hover = key;
+                    InvalidateRect(w, NULL, FALSE);
+                    UpdateWindow(w);
+                    pressed = hover = -1;
+                }
+                command(w, key);
+            }
             return 0;
         }
         if (wp >= VK_LEFT && wp <= VK_DOWN) {
@@ -581,8 +663,16 @@ static LRESULT CALLBACK window_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
             MessageBox(w, "Discard the unfinished recording?", "Ural-1",
                        MB_YESNO | MB_ICONQUESTION) != IDYES)
             return 0;
-        if (safe_to_close())
+        if (safe_to_close()) {
+            pref_write("Zoom", zoom);
+            pref_write("Status", status);
+            pref_write("Left", offset[0]);
+            pref_write("Top", offset[1]);
+            debug_preferences(1);
+            paper_preferences(1);
+            views_save();
             DestroyWindow(w);
+        }
         return 0;
     case WM_DESTROY:
         if (example.active)
@@ -666,6 +756,8 @@ static HMENU menu_bar(void)
     ITEM(ACTUAL, "&Actual size\t1");
     ITEM(LARGER, "Zoom &in\t+");
     ITEM(SMALLER, "Zoom &out\t-");
+    SEP;
+    ITEM(RESET_LAYOUT, "&Reset layout");
     MENU("&Help");
     ITEM(HELP, "&Operating instructions\tF1");
     ITEM(ABOUT, "&About Ural-1...");
@@ -691,13 +783,37 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPSTR args, int show)
     if (!w)
         return 1;
     desk_window = w;
+    views_init();
+    view_attach(w, V_DESK);
+    status = pref_read("Status", 1, 0, 1);
+    zoom = pref_read("Zoom", 0, 0, 400);
+    if (zoom % 25)
+        zoom = 0;
+    debug_preferences(0);
     fresh();
     if (!tape_command(PROGRAM) || !SetTimer(w, 1, 16, NULL))
         return 1;
     project(GetTickCount());
-    ShowWindow(w, show == SW_SHOWMINIMIZED ? show : SW_SHOWMAXIMIZED);
+    paper_preferences(0);
+    ShowWindow(w, show == SW_SHOWMINIMIZED ? show : view_show(V_DESK));
+    layout(w);
+    if (zoom) {
+        scroll(w, 0, SB_THUMBPOSITION, pref_read("Left", offset[0], 0, 7200));
+        scroll(w, 1, SB_THUMBPOSITION, pref_read("Top", offset[1], 0, 4320));
+    }
     UpdateWindow(w);
     while (GetMessage(&msg, NULL, 0, 0) > 0) {
+        if (msg.message == WM_KEYDOWN && msg.wParam == VK_F1) {
+            HWND control = GetFocus();
+            suspended++;
+            if (!view_help(msg.hwnd, example.active))
+                command(w, HELP);
+            if (control && IsWindowVisible(control) && IsWindowEnabled(control))
+                SetFocus(control);
+            suspended--;
+            run.last_ms = GetTickCount();
+            continue;
+        }
         if (msg.message == WM_KEYDOWN && msg.hwnd != w &&
             (msg.wParam >= VK_F5 && msg.wParam <= VK_F8)) {
             command(w, shortcut(msg.wParam));
@@ -709,7 +825,8 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPSTR args, int show)
             command(w, shortcut(msg.wParam));
             continue;
         }
-        if (debugger_message(&msg) || library_message(&msg) || drive_message(&msg))
+        if (paper_message(&msg) || debugger_message(&msg) || library_message(&msg) ||
+            drive_message(&msg))
             continue;
         TranslateMessage(&msg);
         DispatchMessage(&msg);

@@ -17,7 +17,7 @@ static Spool *roll = &operator_roll;
 static int saved_visible;
 static COLORREF paper_color;
 static int painting;
-static HWND window, edit, footer;
+static HWND window, edit, footer, prev_button, next_button, follow_button;
 static HBRUSH sheet;
 static void format_number(char *s, uint64_t value, int decimal)
 {
@@ -134,13 +134,16 @@ static void caption(void)
 {
     char title[150];
     HMENU menu = GetMenu(window);
-    sprintf(title, "Printer - %lu lines", roll->count);
+    sprintf(title, "Printer - %lu %s", roll->count, roll->count == 1 ? "line" : "lines");
     SetWindowText(window, title);
     sprintf(title, "Page %lu of %lu   |   %s %u   |   %s   |   %s", roll->page + 1, last_page() + 1,
             run.cpu.count_groups ? "Groups" : "Counter", run.cpu.print_count,
             roll->follow ? "Follow" : "Paused",
             roll->waiting ? "Save pending lines" : "[P] Perforated");
     SetWindowText(footer, title);
+    EnableWindow(prev_button, roll->page > 0);
+    EnableWindow(next_button, roll->page < last_page());
+    SendMessage(follow_button, BM_SETCHECK, roll->follow, 0);
     EnableMenuItem(menu, FIRST_PAGE, MF_BYCOMMAND | (roll->page ? MF_ENABLED : MF_GRAYED));
     EnableMenuItem(menu, PREVIOUS_PAGE, MF_BYCOMMAND | (roll->page ? MF_ENABLED : MF_GRAYED));
     EnableMenuItem(menu, NEXT_PAGE,
@@ -157,7 +160,7 @@ static void refresh(void)
     if (n < 0) {
         ural1_pause(&run.cpu);
         run.failed = 1;
-        message("Cannot read the printer spool.");
+        warning("Cannot read the printer spool.");
         return;
     }
     for (i = 0; i < n; i++)
@@ -192,13 +195,16 @@ static LRESULT CALLBACK paper_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         return (LRESULT)sheet;
     case WM_SIZE:
         if (edit && footer) {
-            int h = max(1, (int)HIWORD(lp) - 40);
+            int h = max(1, (int)HIWORD(lp) - 68);
             MoveWindow(edit, 8, 8, max(1, (int)LOWORD(lp) - 16), h, TRUE);
-            MoveWindow(footer, 10, h + 15, max(1, (int)LOWORD(lp) - 20), 18, TRUE);
+            MoveWindow(footer, 10, h + 12, max(1, (int)LOWORD(lp) - 20), 18, TRUE);
+            MoveWindow(prev_button, 8, h + 34, 99, 26, TRUE);
+            MoveWindow(next_button, 113, h + 34, 99, 26, TRUE);
+            MoveWindow(follow_button, 225, h + 34, 170, 26, TRUE);
         }
         return 0;
     case WM_COMMAND:
-        if (lp) {
+        if (lp && LOWORD(wp) == 1) {
             if (LOWORD(wp) == 1 && HIWORD(wp) == EN_VSCROLL && !painting && GetFocus() == edit) {
                 roll->follow = 0;
                 caption();
@@ -267,6 +273,7 @@ void print_view(int open)
         wc.lpszClassName = "PrinterView";
         wc.lpfnWndProc = paper_proc;
         wc.hInstance = GetModuleHandle(NULL);
+        wc.hIcon = LoadIcon(wc.hInstance, MAKEINTRESOURCE(1));
         wc.hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1);
         wc.hCursor = LoadCursor(NULL, IDC_ARROW);
         RegisterClass(&wc);
@@ -290,10 +297,23 @@ void print_view(int open)
         window = CreateWindow(wc.lpszClassName, "Printer", WS_OVERLAPPEDWINDOW,
                               max(0, GetSystemMetrics(SM_CXSCREEN) - 512), 55, 495, 267,
                               desk_window, bar, wc.hInstance, NULL);
+        if (!window)
+            return;
+        view_attach(window, V_PAPER);
+        prev_button = CreateWindow("BUTTON", "< Previous", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 0, 0,
+                                   1, 1, window, (HMENU)PREVIOUS_PAGE, wc.hInstance, NULL);
+        next_button = CreateWindow("BUTTON", "Next >", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 0, 0, 1,
+                                   1, window, (HMENU)NEXT_PAGE, wc.hInstance, NULL);
+        follow_button = CreateWindow("BUTTON", "Follow output",
+                                     WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_CHECKBOX, 0, 0, 1, 1,
+                                     window, (HMENU)FOLLOW, wc.hInstance, NULL);
+        SendMessage(prev_button, WM_SETFONT, (WPARAM)GetStockObject(DEFAULT_GUI_FONT), FALSE);
+        SendMessage(next_button, WM_SETFONT, (WPARAM)GetStockObject(DEFAULT_GUI_FONT), FALSE);
+        SendMessage(follow_button, WM_SETFONT, (WPARAM)GetStockObject(DEFAULT_GUI_FONT), FALSE);
         GetClientRect(window, &r);
         edit = CreateWindow("EDIT", "",
-                            WS_VISIBLE | WS_CHILD | WS_BORDER | ES_READONLY | ES_MULTILINE |
-                                WS_VSCROLL | ES_AUTOVSCROLL | ES_NOHIDESEL,
+                            WS_VISIBLE | WS_CHILD | WS_TABSTOP | WS_BORDER | ES_READONLY |
+                                ES_MULTILINE | WS_VSCROLL | ES_AUTOVSCROLL | ES_NOHIDESEL,
                             0, 0, r.right, r.bottom, window, (HMENU)1, wc.hInstance, NULL);
         footer = CreateWindow("STATIC", "", WS_CHILD | WS_VISIBLE | SS_LEFT | SS_NOPREFIX, 0, 0, 1,
                               1, window, NULL, wc.hInstance, NULL);
@@ -314,7 +334,10 @@ void print_view(int open)
     previous = run.cpu.print_count;
     groups = run.cpu.count_groups;
     if (open) {
-        ShowWindow(window, automatic ? SW_SHOWNOACTIVATE : SW_SHOWNORMAL);
+        if (!IsWindowVisible(window) || IsIconic(window))
+            ShowWindow(window, automatic && view_show(V_PAPER) != SW_SHOWMAXIMIZED
+                                   ? SW_SHOWNOACTIVATE
+                                   : view_show(V_PAPER));
         if (!automatic) {
             SetForegroundWindow(window);
             SetFocus(edit);
@@ -417,4 +440,25 @@ void paper_finish(int commit)
             refresh();
     }
     memset(&staged, 0, sizeof staged);
+}
+
+void paper_preferences(int save)
+{
+    if (save > 0)
+        pref_write("FollowPaper", operator_roll.follow);
+    else {
+        operator_roll.follow = save ? 1 : pref_read("FollowPaper", 1, 0, 1);
+        if (window)
+            refresh();
+    }
+}
+int paper_message(MSG *msg)
+{
+    if (!window || (msg->hwnd != window && GetParent(msg->hwnd) != window))
+        return 0;
+    if (msg->message == WM_KEYDOWN && msg->wParam == VK_ESCAPE) {
+        ShowWindow(window, SW_HIDE);
+        return 1;
+    }
+    return msg->message == WM_KEYDOWN && msg->wParam == VK_TAB && IsDialogMessage(window, msg);
 }

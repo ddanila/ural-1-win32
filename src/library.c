@@ -20,7 +20,7 @@ enum {
     LINE_BREAK,
     SECONDARY
 };
-static HWND search_label;
+static HWND search_label, mapping;
 static HWND browser, query, category, live, index_box, details, play, listing, summary;
 static HWND debug_play, link_pc, line_break;
 static int linked, last_line, page_base;
@@ -62,6 +62,7 @@ static HWND view(const char *title, int width, int height)
     wc.lpszClassName = "UralSoftware";
     wc.lpfnWndProc = view_proc;
     wc.hInstance = GetModuleHandle(NULL);
+    wc.hIcon = LoadIcon(wc.hInstance, MAKEINTRESOURCE(1));
     wc.hCursor = LoadCursor(NULL, IDC_ARROW);
     wc.hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1);
     if (!registered)
@@ -114,7 +115,8 @@ static void selection(void)
                       !run.erase);
     enabled(debug_play, IsWindowEnabled(play));
     if (selected < 0) {
-        SetWindowText(details, "No matching program.");
+        SetWindowText(details, "No matches.\r\n\r\nTry a shorter title or scan number, choose All "
+                               "categories or clear Available to run.");
         return;
     }
     row = &catalog[selected];
@@ -151,7 +153,7 @@ static void filter(void)
         if (!contains(r->id, q) && !contains(r->title, q) && !contains(r->source, q) &&
             !contains(categories[r->category], q) && !contains(r->variant, q))
             continue;
-        sprintf(line, "%s%s   -   %s", r->bundle ? ">  " : "    ", r->id, r->title);
+        sprintf(line, "%s%s   -   %s", r->bundle ? "[Run]  " : "[Ref]  ", r->id, r->title);
         pos = SendMessage(index_box, LB_ADDSTRING, 0, (LPARAM)line);
         if (pos < 0)
             break;
@@ -166,7 +168,8 @@ static void filter(void)
         SendMessage(index_box, LB_SETCURSEL, sel, 0);
     SendMessage(index_box, WM_SETREDRAW, TRUE, 0);
     InvalidateRect(index_box, NULL, TRUE);
-    sprintf(title, "Software library - %d entries, %d runnable", n, available_count);
+    sprintf(title, "Software library - %d %s, %d runnable", n, n == 1 ? "entry" : "entries",
+            available_count);
     SetWindowText(browser, title);
     selection();
 }
@@ -192,6 +195,7 @@ static void open_browser(void)
         browser = view("Software library", 836, 506);
         if (!browser)
             return;
+        view_attach(browser, V_LIBRARY);
         search_label = child(browser, "STATIC", "&Search", SS_LEFT, 0);
         query = child(browser, "EDIT", "", WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL, QUERY);
         SendMessage(query, EM_LIMITTEXT, 95, 0);
@@ -218,7 +222,7 @@ static void open_browser(void)
         resize_browser(r.right, r.bottom);
     }
     filter();
-    ShowWindow(browser, SW_SHOWNORMAL);
+    ShowWindow(browser, view_show(V_LIBRARY));
     SetForegroundWindow(browser);
     SetFocus(query);
     SendMessage(query, EM_SETSEL, 0, -1);
@@ -289,6 +293,7 @@ static void resize_reader(int w, int h)
 {
     put(link_pc, 8, 5, 120, 24);
     put(line_break, 134, 5, 154, 24);
+    put(mapping, 296, 10, w - 306, 20);
     put(editor, 8, 34, w - 16, h - 81);
     put(position, 10, h - 37, w - 370, 31);
     put(prev_page, w - 356, h - 39, 72, 29);
@@ -306,6 +311,7 @@ static void open_listing(int id)
         reader = view("Listing - transliterated", 820, 560);
         if (!reader)
             return;
+        view_attach(reader, V_LISTING);
         editor = child(reader, "EDIT", "",
                        ES_READONLY | ES_MULTILINE | ES_AUTOHSCROLL | WS_BORDER | WS_HSCROLL |
                            WS_VSCROLL | WS_TABSTOP | ES_NOHIDESEL,
@@ -314,6 +320,7 @@ static void open_listing(int id)
         link_pc = child(reader, "BUTTON", "&Follow PC", BS_AUTOCHECKBOX | WS_TABSTOP, LINK_PC);
         line_break = button_box(reader, "Toggle &breakpoint", LINE_BREAK);
         SendMessage(editor, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELPARAM(8, 8));
+        mapping = label_box(reader, "");
         position = label_box(reader, "");
         prev_page = button_box(reader, "&Previous", PREV);
         next_page = button_box(reader, "&Next", NEXT);
@@ -326,6 +333,8 @@ static void open_listing(int id)
     SendMessage(link_pc, BM_SETCHECK, 0, 0);
     enabled(link_pc, example.active);
     enabled(line_break, example.active);
+    change(mapping, example.active ? "Select a mapped line for a breakpoint."
+                                   : "ASCII preview    |    Export original UTF-8");
     SetWindowText(reader, "Listing - transliterated");
     view_id = id;
     pages = shown_page = 0;
@@ -340,7 +349,7 @@ static void open_listing(int id)
     }
     starts[pages] = p;
     read_listing();
-    ShowWindow(reader, SW_SHOWNORMAL);
+    ShowWindow(reader, view_show(V_LISTING));
     SetForegroundWindow(reader);
     SetFocus(editor);
 }
@@ -361,6 +370,8 @@ static void follow_line(void)
         return;
     last_line = line;
     if (line < 0) {
+        change(mapping, line == -2 ? "Several lines share this address."
+                                   : "No source for this loaded word.");
         change(reader,
                line == -2 ? "Listing - ambiguous address" : "Listing - no matching loaded word");
         SendMessage(editor, EM_SETSEL, 0, 0);
@@ -379,6 +390,8 @@ static void follow_line(void)
     sprintf(label, "Listing - PC %04o   Loaded %06o   Line %d%s", pc, run.cpu.drum[pc], line,
             id < WORKS && catalog[id].category == 0 ? "   (relocated)" : "");
     change(reader, label);
+    change(mapping,
+           debug_match(pc, 0) ? "Execution breakpoint at PC" : "Following the loaded instruction");
     offset = SendMessage(editor, EM_LINEINDEX, line - page_base + 3, 0);
     if (offset >= 0) {
         SendMessage(editor, EM_SETSEL, offset,
@@ -409,6 +422,7 @@ static void toggle_line(void)
             sprintf(text, "Listing - Execute breakpoint %s at %04o",
                     debug_match(p->addr, 0) ? "on" : "off", p->addr);
             SetWindowText(reader, text);
+            change(mapping, text + 10);
             debugger(0);
             return;
         }
@@ -489,22 +503,26 @@ static void refresh_guide(void)
     const Work *row = lesson ? NULL : catalog + id;
     if (lesson) {
         sprintf(title, "%s    |    %s", lesson_names[id - ADD_LESSON],
-                active ? (!example.started ? "Ready" : reason()) : outcomes[example.outcome]);
+                active ? (!example.started             ? "Ready"
+                          : run.cpu.stop == URAL1_HALT ? "Expected halt - step or run"
+                                                       : reason())
+                       : outcomes[example.outcome]);
         lesson_text(s);
     } else {
         const Bundle *b = row->bundle;
         unsigned limit = example.translating ? b->translation : b->tacts;
         sprintf(title, "%s    |    %s    |    %u / %u tacts", row->title,
-                active ? (example.translating ? "Translating"
-                          : run.cpu.stop      ? "Paused"
-                                              : "Executing")
+                active ? (run.cpu.stop          ? "Paused"
+                          : example.translating ? "Translating"
+                                                : "Executing")
                        : outcomes[example.outcome],
                 example.tacts, limit);
         if (active)
-            sprintf(s, "%s%s   F6 pauses, F5 resumes. Choose a speed under Machine.",
-                    example.translated ? "Recording verified. " : "",
+            sprintf(s, "%s%s   %s", example.translated ? "Recording verified. " : "",
                     example.translating ? "Recording on blank tape."
-                                        : "Reading the punched loader and magnetic tape.");
+                                        : "Reading the punched loader and magnetic tape.",
+                    run.cpu.stop ? "F5 resumes. F8 advances one tact."
+                                 : "F6 pauses. Choose a speed under Machine.");
         else if (example.outcome == VERIFIED) {
             const char *result = row->result;
             sprintf(s, "%s%s   Printed lines  %u.\r\n%s%s",
@@ -625,7 +643,7 @@ void library_update(void)
     if (browser && IsWindowVisible(browser)) {
         enabled(play, selected >= 0 && catalog[selected].bundle && can_enter());
         enabled(debug_play, IsWindowEnabled(play));
-        change(summary, can_enter() ? "Search by title, ID or source.   >  Runnable"
+        change(summary, can_enter() ? "[Run] Example    [Ref] Reference"
                                     : "Stop and finish the transfer first.");
     }
     if (example.active && linked && reader && IsWindowVisible(reader))
@@ -722,6 +740,8 @@ static LRESULT CALLBACK view_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
                     follow_line();
                 } else {
                     SendMessage(link_pc, BM_SETCHECK, 0, 0);
+                    change(mapping, example.active ? "Select a mapped line for a breakpoint."
+                                                   : "ASCII preview    |    Export original UTF-8");
                     SetWindowText(reader, "Listing - transliterated");
                 }
             }

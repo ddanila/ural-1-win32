@@ -321,9 +321,38 @@ static void printer(void)
     fclose(f);
     REQUIRE(lines == 819 && markers == 800);
 }
+static void lamp_timing(void)
+{
+    fresh();
+    run.speed = REAL_TIME;
+    m->stop = URAL1_RUNNING;
+    run.exposure.total = 4;
+    run.exposure.s[0] = 1;
+    run.exposure.s[1] = 2;
+    run.flash = 3;
+    run.flash_start = now;
+    project(now);
+    REQUIRE(run.panel.lamp[SUM] == 64 && run.panel.lamp[SUM + 1] == 128 && !run.exposure.total);
+    project(now + 159);
+    REQUIRE(run.panel.lamp[SUM] == 64 && run.panel.lamp[MODES + 3] == 255);
+    run.speed = SLOW;
+    run.exposure.total = 4;
+    run.exposure.s[0] = 1;
+    project(now + 160);
+    REQUIRE(!run.panel.lamp[SUM] && !run.panel.lamp[MODES + 3]);
+    run.speed = REAL_TIME;
+    m->stop = URAL1_HALT;
+    m->s = 2;
+    run.exposure.total = 4;
+    run.exposure.s[0] = 2;
+    project(now + 200);
+    REQUIRE(!run.panel.lamp[SUM] && run.panel.lamp[SUM + 1] == 255);
+    fresh();
+}
 int main(void)
 {
     fresh();
+    lamp_timing();
     manual();
     decks();
     tapes();

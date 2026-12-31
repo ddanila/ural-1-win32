@@ -31,7 +31,7 @@ void debug_record(FILE *stream)
 {
     if (dbg->record && fclose(dbg->record)) {
         dbg->record_error = 1;
-        message("Could not finish trace recording. Check free space.");
+        warning("Could not finish trace recording. Check free space.");
     }
     dbg->record = stream;
     if (stream)
@@ -79,7 +79,7 @@ int debug_break(unsigned first, unsigned last, int write)
         }
     }
     if (i == MAX_BREAKS) {
-        message("Breakpoint list full.");
+        warning("Breakpoint list full.");
         return 0;
     }
     b = dbg->rules.items + dbg->rules.count++;
@@ -246,7 +246,7 @@ void debug_after(const struct ural1_event *ev)
                 ((e->seq % 128 == 0 || cpu->stop) && fflush(dbg->record))) {
                 debug_record(NULL);
                 dbg->record_error = 1;
-                message("Trace recording failed. Check free space.");
+                warning("Trace recording failed. Check free space.");
             }
         }
         memset(e, 0, sizeof *e);

@@ -54,6 +54,17 @@ static void exercise(HWND window)
     int i;
     exercising = 1;
     fixtures(window);
+    if (group_focus(-1, 0) != DIGIT || group_focus(-1, 1) != WATCH || group_focus(47, 0) != 48 ||
+        group_focus(48, 1) != DIGIT || group_focus(WATCH_RESET, 0) != DIGIT)
+        errors++;
+    warning("Test fault");
+    SendMessage(window, WM_MOUSEMOVE, 0, MAKELPARAM(2, 2));
+    if (!run.alert[0])
+        errors++;
+    SendMessage(window, WM_KEYDOWN, VK_ESCAPE, 0);
+    if (run.alert[0])
+        errors++;
+
     for (view_id = 0; view_id < WORKS; view_id++) {
         char path[128];
         if (!catalog[view_id].bundle)

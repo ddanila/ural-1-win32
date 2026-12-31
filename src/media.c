@@ -306,7 +306,9 @@ static void drive_label(int mag)
         const char *state = mag ? (drive->writable ? "Writable" : "Protected") : "Read only";
         if (!*path)
             path = "Untitled";
-        sprintf(line, "%u zone%s   |   %s%s   |   %s", drive->count, drive->count == 1 ? "" : "s",
+        sprintf(line, "%u zone%s   |   %lu ms   |   %s%s   |   %s", drive->count,
+                drive->count == 1 ? "" : "s",
+                (unsigned long)((mag ? m->magnetic_position : m->punched_position) / 1000000),
                 state, mag && run.changed ? " * Unsaved" : "", path);
     }
     if (strcmp(line, previous[mag])) {
@@ -333,6 +335,7 @@ void drives_view(int open)
         wc.lpszClassName = "TapeView";
         wc.lpfnWndProc = drive_proc;
         wc.hInstance = GetModuleHandle(NULL);
+        wc.hIcon = LoadIcon(wc.hInstance, MAKEINTRESOURCE(1));
         wc.hCursor = LoadCursor(NULL, IDC_ARROW);
         wc.hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1);
         RegisterClass(&wc);
@@ -340,6 +343,7 @@ void drives_view(int open)
                               20, 60, 534, 310, desk_window, NULL, wc.hInstance, NULL);
         if (!drives)
             return;
+        view_attach(drives, V_DRIVES);
         part("BUTTON", "Punched tape  (.upt)", BS_GROUPBOX, 10, 7, 506, 86, 0);
         part("BUTTON", "Magnetic tape  (.umt)", BS_GROUPBOX, 10, 101, 506, 120, 0);
         info[0] = part("STATIC", "", SS_NOPREFIX | SS_PATHELLIPSIS, 22, 28, 482, 18, 0);
@@ -374,7 +378,9 @@ void drives_view(int open)
                                           : "Recording",
                 m->seeking ? "Seeking" : "Transfer", m->zone, m->progress, m->length);
     else
-        strcpy(text, m->stop ? "Idle" : "Running. Stop with F6 before changing tapes.");
+        strcpy(text, m->stop ? (run.changed ? "Unsaved recording. Ctrl+S saves the magnetic tape."
+                                            : "Idle. Rewind returns a tape to its start.")
+                             : "Running. Stop with F6 before changing tapes.");
     if (strcmp(previous[2], text)) {
         SetWindowText(info[2], text);
         strcpy(previous[2], text);

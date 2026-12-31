@@ -54,7 +54,7 @@ static void polygon(int x, int y, const int *p, int n)
    requested tracking of the widely spaced headings at every scale. */
 typedef struct {
     unsigned code;
-    BYTE tiny[5], narrow[7], wide[7];
+    BYTE tiny[5], condensed[7], narrow[7], wide[7];
     const char *path;
 } Letter;
 #include "../build/lettering.h"
@@ -68,11 +68,14 @@ static const Letter *letter(unsigned code)
 }
 static void strike(const Letter *g, int left, int top, int width, int height)
 {
-    const BYTE *rows = width == 5 ? g->wide : width == 4 ? g->narrow : g->tiny;
+    const BYTE *rows = width == 5    ? g->wide
+                       : width == 4  ? g->narrow
+                       : height == 7 ? g->condensed
+                                     : g->tiny;
     int row;
     for (row = 0; row < height; row++) {
         int i = 0;
-        int mask = rows[width == 3 && height == 7 ? (row * 4 + 3) / 6 : row];
+        int mask = rows[row];
         while (i < width) {
             if (mask & (1 << (width - 1 - i))) {
                 MoveToEx(dc, left + i, top + row, NULL);
@@ -193,8 +196,8 @@ static void clock_face(int x, int y)
         ring(x, y, 53);
     ring(x, y, 49);
     for (i = 0; i < 60; i++) {
-        if (scale >= 1200 || i % 5 == 0)
-            spoke(x, y, i, 48, i % 5 ? 45 : 41);
+        if (scale >= 1350 || i % 5 == 0)
+            spoke(x, y, i, 48, i % 5 ? 46 : 42);
         if (i % 5 == 0 && i != 30 && (scale >= 980 || i % 15 == 0))
             number(x + sx(i, 36), y + sy(i, 36) - 5, i ? i / 5 : 12);
     }
@@ -204,13 +207,15 @@ static void clock_face(int x, int y)
     for (i = 0; i < 60; i += 5)
         spoke(x, y + 27, i, 10, 13);
     spoke(x, y, display_state->second, -11, 45);
-    spoke(x, y + 27, display_state->watch, 0, 10);
+    spoke(x, y + 27, display_state->watch, -3, 10);
+    if (scale >= 1350)
+        disk(x, y + 27, 2, ink);
     hit(WATCH, x + 57, y + 27, 15, 15);
     hit(WATCH_RESET, x - 57, y + 27, 15, 15);
     for (i = 0; i < 2; i++) {
         int pos = i ? display_state->minute : display_state->hour * 5 + display_state->minute / 12;
-        int len = i ? 38 : 25;
-        int half = i ? 2 : 5;
+        int len = i ? 36 : 24;
+        int half = i ? 3 : 5;
         int hand[8];
         hand[0] = sx(pos, -7);
         hand[1] = sy(pos, -7);
@@ -245,8 +250,11 @@ static void lens_face(int x, int y, int id)
 static void lamp(int x, int y, int id)
 {
     SetRect(lenses + id, X(x - 15), Y(y - 14), X(x + 15) + 1, Y(y + 14) + 1);
+    if (scale >= 1400)
+        SelectObject(dc, ink);
     socket_outline(x, y);
-    if (scale >= WIDTH)
+    SelectObject(dc, paper);
+    if (scale >= 1400)
         ring(x, y, 13);
     lamps[id].x = x;
     lamps[id].y = y;
@@ -323,7 +331,7 @@ static void panel(void)
 static void toggle(int x, int y, int id)
 {
     int d = display_state->key[id] ? -1 : 1;
-    int tip = display_state->pressed == id ? 8 : 18;
+    int tip = display_state->pressed == id ? 9 : 18;
     int lever[] = {-3, 0, -5, 0, 5, 0, 3, 0};
     hit(id, x, y, 16, 19);
     SelectObject(dc, display_state->disabled[id] ? quiet : normal_pen);
@@ -334,7 +342,12 @@ static void toggle(int x, int y, int id)
     SelectObject(dc, display_state->key[id] ? ink : paper);
     polygon(x, y, lever, 4);
     SelectObject(dc, paper);
-    disk(x, y + tip * d, 4, display_state->key[id] ? ink : paper);
+    disk(x, y + tip * d, 5,
+         display_state->pressed == id ? lit
+         : display_state->key[id]     ? ink
+                                      : paper);
+    if (scale >= 1550)
+        disk(x, y + tip * d, 2, paper);
     ring(x, y, 5);
     if (scale >= 1500)
         disk(x, y, 2, ink);
@@ -348,9 +361,9 @@ static void button(int x, int y, int id)
     hit(id, x, y, radius + 2, radius + 2);
     SelectObject(dc, display_state->disabled[id] ? quiet : normal_pen);
     disk(x, y, radius, pushed ? ink : paper);
-    if (!pushed && scale >= 1250)
+    if (!pushed && scale >= 1100)
         ring(x, y, radius - 3);
-    disk(x, y + (pushed ? 2 : -1), pushed ? 10 : 12, latch ? lit : paper);
+    disk(x, y + (pushed ? 2 : -1), pushed ? 10 : 12, pushed ? shades[1] : latch ? lit : paper);
     if (pushed || latch)
         line(x - 6, y + 6, x + 6, y + 6);
     SelectObject(dc, normal_pen);
@@ -416,7 +429,12 @@ static void meter(void)
     label(185, 154, 14, 11, "V");
     gauge_point(display_state->volts, 111, &tx, &ty);
     line(185 + (tx - 185) * 65 / (250 - ty), 185, tx, ty);
-    screw(185, 213, 8);
+    disk(185, 213, 8, ink);
+    if (scale >= 850) {
+        HPEN pen = SelectObject(dc, GetStockObject(WHITE_PEN));
+        line(182, 218, 188, 208);
+        SelectObject(dc, pen);
+    }
     label(185, 249, 11, 8, "КОНТРОЛЬ НАПРЯЖЕНИЙ");
 }
 static void supply(void)
@@ -441,7 +459,12 @@ static void supply(void)
         }
         j = display_state->selector[i] * 5 + 2;
         spoke(x, 310, j, 7, 28);
-        disk(x + sx(j, 16), 310 + sy(j, 16), 5, ink);
+        disk(x + sx(j, 16), 310 + sy(j, 16), 5, display_state->pressed == DIAL1 + i ? lit : ink);
+        if (scale >= 1250) {
+            spoke(x, 310, j - 1, 18, 26);
+            spoke(x, 310, j + 1, 18, 26);
+            disk(x, 310, 4, paper);
+        }
     }
     for (i = 0; i < 3; i++) {
         int x = 94 + 86 * i;
@@ -481,6 +504,8 @@ static void plate(void)
     static const int star[] = {0, -6, 2, -2, 7, -2, 3, 1, 4, 6, 0, 3, -4, 6, -3, 1, -7, -2, -2, -2};
     int i;
     box(787, 68, 246, 94, 7);
+    if (scale >= 1900)
+        box(790, 71, 240, 88, 5);
     for (i = 0; i < 4; i++)
         screw(794 + 232 * (i % 2), 75 + 80 * (i / 2), 3);
     text(869, 73, "СССР");
@@ -520,10 +545,15 @@ static void keyboard(void)
                  display_state->pressed == key ? 7
                  : scale < 1350                ? 8
                                                : 9,
-                 display_state->key[key] ? lit : paper);
-            if (display_state->key[key] || display_state->pressed == key)
+                 display_state->pressed == key ? shades[1]
+                 : display_state->key[key]     ? lit
+                                               : paper);
+            if (display_state->key[key] || display_state->pressed == key) {
                 line(x - 5, y + 7, x + 5, y + 7);
-            if (scale >= 2000 && !display_state->key[key] && display_state->pressed != key)
+                if (scale < 1400)
+                    line(x - 5, y + 8, x + 5, y + 8);
+            }
+            if (scale >= 1750 && !display_state->key[key] && display_state->pressed != key)
                 ring(x, y - 1, 7);
             number(x, y - 5, 7 - j);
             SelectObject(dc, normal_pen);

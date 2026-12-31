@@ -44,7 +44,10 @@ palette = [(240, 237, 221), (251, 222, 168), (251, 199, 112), (250, 179, 73), am
 for i, color in enumerate(palette):
     x = 1605 - 35 * i - 13 * (i // 3)
     assert levels.getpixel((round(x * 1004 / 1800), round(91 * 1004 / 1800))) == color
-print("22 fixed-clock console states passed")
+for state, area in [("digit",(328,380,359,412)), ("lever",(710,343,750,390)),
+                    ("selector",(35,430,98,486))]:
+    assert frame(state).crop(area).tobytes() != ready.crop(area).tobytes(), state
+print("25 fixed-clock console states passed")
 
 groups = {}
 for line in Path("build/captions.txt").read_text(encoding="utf-8").splitlines():

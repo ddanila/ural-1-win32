@@ -3,7 +3,7 @@ export PATH := $(WATCOM)/binl64:$(PATH)
 export INCLUDE := $(WATCOM)/h:$(WATCOM)/h/nt
 CORE = third_party/dac-emulation/machines/ural1
 FLAGS = -q -bt=nt -3r -fpc -os -w4 -we -za99 -i=$(CORE)
-COMMON = build/cpu.obj build/session.obj build/media.obj build/printer.obj build/decks.obj build/debug.obj build/snapshot.obj build/catalog.obj build/example.obj
+COMMON = build/views.obj build/cpu.obj build/session.obj build/media.obj build/printer.obj build/decks.obj build/debug.obj build/snapshot.obj build/catalog.obj build/example.obj
 EXE = build/URAL1.EXE
 .PHONY: all clean check run bootstrap
 all: $(EXE)
