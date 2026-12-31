@@ -34,8 +34,15 @@ suggested recovery steps after a stop.
 At 1024 × 768 both plates fit together. Use **1** and the arrow keys to
 read the finest inscriptions. Zoom keeps the focused key or the center
 of the current view in sight. **0** returns to the overview. At 640 × 480
-some inscriptions only appear when zoomed in. F1 uses a shorter guide on
-small screens.
+some inscriptions only appear when zoomed in. Press **F1** for the [illustrated guide](docs/help.png). Search by English
+name or transliteration. For example, enter `schetchik` for the eleven
+command-counter lamps. Select a row and press **Alt+L** to locate it on
+the console without operating it.
+
+Right-click a lamp or control, or use **Shift+F10** on the keyboard
+selection. The menu offers an explanation, a closer view and a related
+window. **Copy octal register** takes the full register value at the
+moment the menu opened, including leading zeroes.
 
 | Key | Action |
 | --- | --- |
@@ -53,10 +60,22 @@ small screens.
 
 On a normal exit, the application writes `URAL1.INI` beside the executable.
 It remembers window positions and sizes, zoom and scroll, status bar
-visibility, printer following and debugger views. **View → Reset layout**
+visibility, toolbar, animation, confirmations, printer following and debugger views. **View → Reset layout**
 restores the original arrangement. Settings are optional on read-only media.
 Copy the executable alone for a clean setup. A new launch still starts
 with Division in Real time. Save a session to keep machine state.
+
+**View → Toolbar** shows Run, Stop, Step, Printer, Drives, Debugger and
+Help below the drawing. **View → Animations** toggles the lamp fade,
+needle movement and tape motion. **Machine → Confirm destructive actions**
+adds a Cancel-first prompt before drum erase, power loss and interrupting
+a transfer. The toolbar and additional prompts start off.
+
+**File → Recent files → Remember files** opts into saving up to six tape
+and session paths in `URAL1.INI`. Files open only when selected. Clear
+history or switch off Remember files to remove the paths on normal exit.
+Anyone with the INI can read those paths. Omit it when
+sharing your copy.
 
 **Machine** defaults to Real time. Slow separates steps for inspection.
 Fast runs in batches. The status bar shows machine time in every mode.
@@ -107,7 +126,9 @@ run** in Breakpoints disarms a temporary destination.
 
 **Trace** retains the latest 4,096 completed instructions. Select an
 instruction to compare its before and after registers directly below
-the list. The row shows the start and duration in milliseconds. The
+the list. Highlighted digits changed during that instruction. Short
+lines below each changed digit mark individual bits, most significant
+first. The row shows the start and duration in milliseconds. The
 detail area also reports writes, device events and stops. Each register
 group gives S, R, F and hexadecimal flag bits. **Export** saves the retained
 rows. **Record to file** starts a new continuous text log from the next
@@ -188,7 +209,10 @@ Press Shift+F5 after each selection.
 ## Tapes and paper
 
 [View → Tape drives](docs/drives.png) shows each tape, its protection
-state and transfer progress. On narrow displays `*MT` in the main status
+state and transfer progress. The two loop drawings are schematic.
+A dark head indicates an active transfer. The bar shows transferred drum
+halves. The small holes and hatching distinguish the two media and do
+not encode tape contents. On narrow displays `*MT` in the main status
 bar indicates an unsaved magnetic recording. Use File or the drive buttons to load, rewind or
 eject. Finish or reset an active transfer before changing media. Opening a
 punched tape mounts it without clearing the drum. Magnetic files open
@@ -202,7 +226,10 @@ six- or twelve-digit octal value per line. Files may be up to 4 MiB.
 Saving preserves data and representable cell counts. Unused trailing
 cells after a shorter overwrite and input comments have no saved representation.
 
-The [printer](docs/paper.png) shows 256 lines per page. Its footer
+The [printer](docs/paper.png) shows 256 lines per page. The left arrow follows
+the last printed or fed line. Three bars in the right margin mark a
+[perforated line](docs/win95.png). The margin holes and fold
+marks are decorative and never enter copied or exported text. Its footer
 shows the current page, counter and whether the view follows new output. Use Previous and Next to read older pages.
 Choose Follow output or View → Last page to return to live printing. Copy takes the selection or current page.
 **Save all as text** exports every page. Tear off clears the roll after

@@ -1,1 +1,22 @@
 1 ICON "build/lamp.ico"
+2 ICON "build/paper.ico"
+3 ICON "build/drive.ico"
+4 ICON "build/debug.ico"
+5 ICON "build/books.ico"
+6 ICON "build/guide.ico"
+
+#include <windows.h>
+50 DIALOG 0,0,350,207
+STYLE DS_MODALFRAME | DS_CENTER | WS_CAPTION | WS_SYSMENU | WS_POPUP
+CAPTION "Operating Ural-1"
+FONT 8, "MS Sans Serif"
+BEGIN
+    LTEXT "&Search English or transliterated Russian", -1, 7, 7, 192, 10
+    EDITTEXT 51, 7, 19, 336, 14, ES_AUTOHSCROLL
+    LISTBOX 52, 7, 39, 144, 141, LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | WS_HSCROLL | WS_VSCROLL | WS_TABSTOP
+    CONTROL "", 53, "STATIC", SS_OWNERDRAW, 157, 39, 186, 72
+    EDITTEXT 54, 157, 115, 186, 65, ES_MULTILINE | ES_READONLY | WS_VSCROLL
+    LTEXT "", 55, 7, 190, 135, 10
+    PUSHBUTTON "&Locate on console", 56, 157, 186, 108, 15
+    DEFPUSHBUTTON "Close", IDOK, 273, 186, 70, 15
+END

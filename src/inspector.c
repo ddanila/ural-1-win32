@@ -168,7 +168,7 @@ static void draw_item(DRAWITEMSTRUCT *d)
                             : "");
     } else
         row_text(n, line);
-    if (!selected && tab == DRUM) {
+    if (!selected && tab == DRUM && GetSysColor(COLOR_WINDOW) == RGB(255, 255, 255)) {
         if (n == machine->pc)
             fg = RGB(0, 0, 180);
         else if (line[1] == 'B' || line[2] == 'W')
@@ -231,24 +231,65 @@ static void update_grid(void)
     }
     InvalidateRect(W(GRID), NULL, FALSE);
 }
-static void trace_selection(void)
+static Entry compared;
+static int has_comparison;
+/* Highlight complete changed digits. One tick per changed bit, high bit first. */
+static void field(HDC dc, int col, int digits, int bits, uint64_t before, uint64_t after, int width,
+                  int step)
 {
-    int n = selection_index();
-    char text[640], a[16], b[16], c[16], d[16], *p;
-    Entry *e;
-    if (n < 0 || (unsigned)n >= dbg->count) {
-        set_label(trace_info, "No completed instructions. F7 steps or F5 runs.");
+    uint64_t delta = before ^ after;
+    int i, k;
+    for (i = digits - 1; i >= 0; i--, delta >>= bits) {
+        int x = (col + i) * width;
+        RECT r;
+        if (!(delta & ((1 << bits) - 1)))
+            continue;
+        SetRect(&r, x, step, x + width, step * 2 - 3);
+        FillRect(dc, &r, GetSysColorBrush(COLOR_HIGHLIGHT));
+        SetTextColor(dc, GetSysColor(COLOR_HIGHLIGHTTEXT));
+        {
+            char ch = "0123456789ABCDEF"[(after >> (bits * (digits - i - 1))) & ((1 << bits) - 1)];
+            TextOut(dc, x, step, &ch, 1);
+        }
+        for (k = 0; k < bits; k++)
+            if (delta & (1 << (bits - 1 - k))) {
+                int left = x + k * width / bits;
+                SetRect(&r, left, 2 * step - 2, max(left + 1, x + (k + 1) * width / bits - 1),
+                        2 * step + 1);
+                FillRect(dc, &r, GetSysColorBrush(COLOR_BTNTEXT));
+            }
+    }
+}
+static void draw_comparison(DRAWITEMSTRUCT *item)
+{
+    HDC dc = item->hDC;
+    HGDIOBJ font = SelectObject(dc, GetStockObject(ANSI_FIXED_FONT));
+    TEXTMETRIC tm;
+    Entry *e = &compared;
+    int i, step, width;
+    char text[320], *p = text;
+    GetTextMetrics(dc, &tm);
+    step = tm.tmHeight + 3;
+    width = tm.tmAveCharWidth;
+    FillRect(dc, &item->rcItem, GetSysColorBrush(COLOR_BTNFACE));
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, GetSysColor(COLOR_BTNTEXT));
+    if (!has_comparison) {
+        strcpy(text, "No completed instructions. F7 steps or F5 runs.");
+        TextOut(dc, 0, 0, text, strlen(text));
+        SelectObject(dc, font);
         return;
     }
-    e = history(n);
-    octal(a, e->before.s, 13);
-    octal(b, e->before.r, 12);
-    octal(c, e->after.s, 13);
-    octal(d, e->after.r, 12);
-    p = text + sprintf(text,
-                       "Before  S %s   R %s   F %04o   Flags %02X\r\nAfter   S %s   R %s   F %04o  "
-                       " Flags %02X\r\n",
-                       a, b, e->before.f, e->before.flags, c, d, e->after.f, e->after.flags);
+    for (i = 0; i < 2; i++) {
+        Sample *sample = i ? &e->after : &e->before;
+        char a[16], b[16];
+        octal(a, sample->s, 13);
+        octal(b, sample->r, 12);
+        sprintf(text, "%-8sS %s   R %s   F %04o   Flags %02X", i ? "After" : "Before", a, b,
+                sample->f, sample->flags);
+        TextOut(dc, 0, i * step, text, strlen(text));
+    }
+    *p = 0;
     if (e->writes)
         p += sprintf(p, "Write %04o-%04o   ", e->first, e->last);
     if (e->device)
@@ -265,7 +306,23 @@ static void trace_selection(void)
         p += sprintf(p, "Stop %u   ", e->stop);
     if (e->stage)
         strcpy(p, e->stage == 1 ? "Translation" : "Execution");
-    set_label(trace_info, text);
+    TextOut(dc, 0, step * 2 + 4, text, strlen(text));
+    field(dc, 10, 13, 3, e->before.s, e->after.s, width, step);
+    field(dc, 28, 12, 3, e->before.r, e->after.r, width, step);
+    field(dc, 45, 4, 3, e->before.f, e->after.f, width, step);
+    field(dc, 58, 2, 4, e->before.flags, e->after.flags, width, step);
+    SelectObject(dc, font);
+}
+static void trace_selection(void)
+{
+    int n = selection_index();
+    Entry *e = n >= 0 && (unsigned)n < dbg->count ? history(n) : NULL;
+    if (has_comparison == !!e && (!e || !memcmp(e, &compared, sizeof compared)))
+        return;
+    if (e)
+        compared = *e;
+    has_comparison = !!e;
+    InvalidateRect(trace_info, NULL, FALSE);
 }
 static void update_view(void)
 {
@@ -355,22 +412,18 @@ static int address(const char **at, unsigned *value)
     *value = x & 03777;
     return 1;
 }
-static void copy_row(int n)
+int copy_value(HWND owner, const char *text)
 {
-    char text[384];
     HGLOBAL h;
     char *p;
-    if (n < 0 || (unsigned)n >= rows())
-        return;
-    row_text(n, text);
     h = GlobalAlloc(GMEM_MOVEABLE, strlen(text) + 1);
     if (!h)
-        return;
+        return 0;
     p = GlobalLock(h);
     if (p) {
         strcpy(p, text);
         GlobalUnlock(h);
-        if (OpenClipboard(win)) {
+        if (OpenClipboard(owner)) {
             EmptyClipboard();
             if (SetClipboardData(CF_TEXT, h))
                 h = NULL;
@@ -379,6 +432,15 @@ static void copy_row(int n)
     }
     if (h)
         GlobalFree(h);
+    return !h;
+}
+static void copy_row(int n)
+{
+    char text[384];
+    if (n < 0 || (unsigned)n >= rows())
+        return;
+    row_text(n, text);
+    copy_value(win, text);
 }
 static void perform(int id)
 {
@@ -526,7 +588,10 @@ static LRESULT CALLBACK inspect_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         ((MEASUREITEMSTRUCT *)lp)->itemHeight = 18;
         return 1;
     case WM_DRAWITEM:
-        draw_item((DRAWITEMSTRUCT *)lp);
+        if (((DRAWITEMSTRUCT *)lp)->hwndItem == trace_info)
+            draw_comparison((DRAWITEMSTRUCT *)lp);
+        else
+            draw_item((DRAWITEMSTRUCT *)lp);
         return 1;
     case WM_CLOSE:
         ShowWindow(w, SW_HIDE);
@@ -558,7 +623,7 @@ void debugger(int open)
         wc.lpszClassName = "UralInspector";
         wc.lpfnWndProc = inspect_proc;
         wc.hInstance = GetModuleHandle(NULL);
-        wc.hIcon = LoadIcon(wc.hInstance, MAKEINTRESOURCE(1));
+        wc.hIcon = LoadIcon(wc.hInstance, MAKEINTRESOURCE(4));
         wc.hCursor = LoadCursor(NULL, IDC_ARROW);
         wc.hbrBackground = GetSysColorBrush(COLOR_BTNFACE);
         RegisterClass(&wc);
@@ -568,7 +633,7 @@ void debugger(int open)
         if (!win)
             return;
         view_attach(win, V_DEBUG);
-        trace_info = make("STATIC", "", 0, SS_LEFT | SS_NOPREFIX);
+        trace_info = make("STATIC", "", 0, SS_OWNERDRAW);
         regbox = make("STATIC", "", 0, SS_LEFT | SS_NOPREFIX);
         header = make("STATIC", "", 0, SS_LEFT);
         footer = make("STATIC", "", 0, SS_LEFT);

@@ -3,12 +3,40 @@ HWND desk_window;
 static ConsoleState shown;
 static int zoom, page[2], offset[2], extent[2], dirty = 1;
 static int lens = -1;
+static POINT parked;
+static int locating;
 static int hover = -1, focus_key = -1, pressed = -1, status = 1, suspended;
 static DWORD frame;
 static HDC cache;
 static HBITMAP image, original;
+enum { TOOLBAR = 1200, ANIMATE, GUARD, REMEMBER, FORGET, RECENT };
+static HMENU recent_menu;
+static int toolbar, guard, key_down = -1, toolbar_height;
+static HWND tools[7];
+static const int bar_commands[] = {RUN, STOP_KEY, STEP, PAPER, DRIVES, DEBUGGER, HELP};
+static void arrange_tools(HWND w, int width, int y)
+{
+    static const char *names[] = {"Run F5", "Stop F6",  "Step F7", "Printer",
+                                  "Drives", "Debugger", "Help"};
+    int i, cell = min(100, width / 7);
+    for (i = 0; i < 7; i++) {
+        if (!tools[i] && toolbar) {
+            tools[i] = CreateWindow("BUTTON", names[i], WS_CHILD, 0, 0, 1, 1, w,
+                                    (HMENU)bar_commands[i], GetModuleHandle(NULL), NULL);
+            SendMessage(tools[i], WM_SETFONT, (WPARAM)GetStockObject(DEFAULT_GUI_FONT), FALSE);
+        }
+        if (!tools[i])
+            continue;
+        MoveWindow(tools[i], (width - cell * 7) / 2 + i * cell, y + 2, cell - 2, toolbar_height - 4,
+                   TRUE);
+        ShowWindow(tools[i], toolbar ? SW_SHOWNA : SW_HIDE);
+    }
+}
 #define GUIDE_HEIGHT 112
-static int strip(void) { return (status ? 44 : 0) + (example.active ? GUIDE_HEIGHT : 0); }
+static int strip(void)
+{
+    return (toolbar ? toolbar_height : 0) + (status ? 44 : 0) + (example.active ? GUIDE_HEIGHT : 0);
+}
 static void release(void)
 {
     if (cache) {
@@ -42,6 +70,7 @@ static void layout(HWND w)
     GetClientRect(w, &r);
     library_layout(r.right, r.bottom - GUIDE_HEIGHT, GUIDE_HEIGHT);
     r.bottom = max(1, r.bottom - strip());
+    arrange_tools(w, r.right, r.bottom);
     if (r.right != page[0] || r.bottom != page[1])
         release();
     page[0] = r.right;
@@ -197,6 +226,33 @@ static void status_bar(HDC dc, RECT r)
     DrawText(dc, info, -1, &r, DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
     SelectObject(dc, old);
 }
+/* Visual persistence belongs only to the painted copy. */
+static DWORD last_paint, sweep;
+static int needle_from, needle_to;
+static void motion(ConsoleState *next, DWORD now)
+{
+    DWORD dt = now - last_paint;
+    int i;
+    if (!animations || run.speed == SLOW || run.cpu.stop || run.power < 4 || !last_paint) {
+        needle_from = needle_to = next->volts;
+        sweep = now;
+    } else {
+        if (needle_to != next->volts) {
+            needle_from = shown.volts;
+            needle_to = next->volts;
+            sweep = now;
+        }
+        if (now - sweep < 160)
+            next->volts = needle_from + (needle_to - needle_from) * (int)(now - sweep) / 160;
+        if (dt < 100)
+            for (i = 0; i < MODES; i++) {
+                int fade = shown.lamp[i] - (int)((dt * 255 + 99) / 100);
+                if (fade > next->lamp[i])
+                    next->lamp[i] = (BYTE)fade;
+            }
+    }
+    last_paint = now;
+}
 static void paint(HWND w)
 {
     PAINTSTRUCT ps;
@@ -205,6 +261,9 @@ static void paint(HWND w)
     ConsoleState next = run.panel;
     int x, y;
     GetClientRect(w, &client);
+    motion(&next, GetTickCount());
+    if (key_down >= 0)
+        next.pressed = key_down;
     r = client;
     r.bottom = max(1, r.bottom - strip());
     if (pressed >= 0 && pressed == hover && !next.disabled[pressed])
@@ -255,6 +314,11 @@ static void paint(HWND w)
         DrawFocusRect(dc, &f);
     }
     guide_cue(dc);
+    if (toolbar) {
+        r.top = r.bottom;
+        r.bottom += toolbar_height;
+        FillRect(dc, &r, GetSysColorBrush(COLOR_BTNFACE));
+    }
     if (status)
         status_bar(dc, client);
     EndPaint(w, &ps);
@@ -312,6 +376,34 @@ static void menus(HWND w)
         CheckMenuItem(menu, i, MF_BYCOMMAND | (i == REAL_MODE + (int)run.speed ? MF_CHECKED : 0));
 #define CHECK(id, flag) CheckMenuItem(menu, id, MF_BYCOMMAND | ((flag) ? MF_CHECKED : 0))
     CHECK(STATUS, status);
+    CHECK(TOOLBAR, toolbar);
+    CHECK(ANIMATE, animations);
+    CHECK(GUARD, guard);
+    CHECK(REMEMBER, keep_history);
+    while (GetMenuItemCount(recent_menu) > 2)
+        DeleteMenu(recent_menu, 2, MF_BYPOSITION);
+    EnableMenuItem(recent_menu, FORGET, MF_BYCOMMAND | (recent[0][0] ? MF_ENABLED : MF_GRAYED));
+    for (i = 0; i < RECENTS && recent[i][0]; i++) {
+        char label[144], *dest = label;
+        const char *src = recent[i];
+        int ok = recent_type[i] == 3 ? !example.active && run.cpu.stop : tape_enabled(OPEN_P);
+        dest += sprintf(label, "&%d  %s  ", i + 1,
+                        recent_type[i] == 3 ? "Session"
+                        : recent_type[i]    ? "Magnetic"
+                                            : "Punched");
+        if (strlen(src) > 60) {
+            src += strlen(src) - 57;
+            strcpy(dest, "...");
+            dest += 3;
+        }
+        while (*src) {
+            if (*src == '&')
+                *dest++ = '&';
+            *dest++ = *src++;
+        }
+        *dest = 0;
+        AppendMenu(recent_menu, MF_STRING | (ok ? MF_ENABLED : MF_GRAYED), RECENT + i, label);
+    }
     for (i = OPEN_STATE; i <= SAVE_STATE; i++)
         EnableMenuItem(menu, i,
                        MF_BYCOMMAND | (!example.active && run.cpu.stop ? MF_ENABLED : MF_GRAYED));
@@ -337,26 +429,127 @@ static void menus(HWND w)
 }
 static void display(HWND w, DWORD now)
 {
+    int i;
     project(now);
+    if (toolbar)
+        for (i = 0; i < 3; i++) {
+            int ok = available(bar_commands[i]);
+            if (!!IsWindowEnabled(tools[i]) != ok)
+                EnableWindow(tools[i], ok);
+        }
     drives_view(0);
     print_view(0);
     library_update();
     debugger(0);
     InvalidateRect(w, NULL, FALSE);
 }
+static void center_item(HWND w, int item, int enlarge)
+{
+    RECT f;
+    int i;
+    if (item < 0)
+        return;
+    focus_key = item < CONTROLS ? item : -1;
+    if (enlarge && extent[0] < WIDTH) {
+        zoom = 100;
+        layout(w);
+    }
+    UpdateWindow(w);
+    f = item < CONTROLS ? hits[item] : lenses[item - CONTROLS];
+    for (i = 0; i < 2; i++) {
+        int mid = i ? (f.top + f.bottom) / 2 : (f.left + f.right) / 2;
+        if (zoom)
+            scroll(w, i, SB_THUMBPOSITION, offset[i] + mid - page[i] / 2);
+    }
+    hover = -1;
+    lens = item >= CONTROLS ? item - CONTROLS : -1;
+    SetForegroundWindow(w);
+    SetFocus(w);
+    locating = GetCursorPos(&parked);
+    InvalidateRect(w, NULL, FALSE);
+}
+static void explain(HWND owner, int topic)
+{
+    int result;
+    HWND previous = GetFocus();
+    suspended++;
+    result = reference(owner, topic);
+    suspended--;
+    run.last_ms = GetTickCount();
+    if (result >= 0)
+        center_item(desk_window, result, 1);
+    else if (previous && IsWindowVisible(previous) && IsWindowEnabled(previous))
+        SetFocus(previous);
+}
+static const char *risk(int id)
+{
+    if (!guard || example.active || !available(id))
+        return NULL;
+    if ((id == ERASE_LEFT || id == ERASE_RIGHT) && !run.panel.key[id] &&
+        run.panel.key[id == ERASE_LEFT ? ERASE_RIGHT : ERASE_LEFT])
+        return "Start the one-second drum erase countdown?";
+    if (run.power == 4 && (id == POWER_OFF || (id >= POWER && id < DRUM_LOCK && (id & 1))))
+        return "Cut power to the machine? Restoring it resets the processor.";
+    if (run.cpu.device && (id == INITIAL || id == RESET || (id == RESTORE_POWER && run.power < 4) ||
+                           (id == POWER + 4 && run.power == 3)))
+        return "Interrupt the current tape transfer?";
+    return NULL;
+}
 static void command(HWND w, int id)
 {
     int size = extent[0] * 100 / WIDTH;
+    const char *question = risk(id);
+    if (question) {
+        int answer;
+        suspended++;
+        answer =
+            MessageBox(w, question, "Ural-1", MB_OKCANCEL | MB_DEFBUTTON2 | MB_ICONEXCLAMATION);
+        suspended--;
+        run.last_ms = GetTickCount();
+        if (answer != IDOK)
+            return;
+    }
+    if (id >= RECENT && id < RECENT + RECENTS) {
+        int n = id - RECENT;
+        if (!keep_history || !recent[n][0])
+            return;
+        suspended++;
+        if (recent_type[n] == 3)
+            snapshot_dialog(0, recent[n]);
+        else
+            open_tape(recent_type[n], recent[n]);
+        suspended--;
+        display(w, GetTickCount());
+        return;
+    }
     run.note[0] = 0;
     hover = lens = -1;
     switch (id) {
+    case REMEMBER:
+        keep_history = !keep_history;
+        if (keep_history)
+            break;
+        /* Forget paths when logging is disabled. */
+    case FORGET:
+        memset(recent, 0, sizeof recent);
+        break;
+    case TOOLBAR:
+        toolbar = !toolbar;
+        layout(w);
+        break;
+    case GUARD:
+        guard = !guard;
+        break;
+    case ANIMATE:
+        animations = !animations;
+        break;
     case DEBUGGER:
         debugger(1);
         break;
     case OPEN_STATE:
     case SAVE_STATE:
         suspended++;
-        snapshot_dialog(id == SAVE_STATE);
+        snapshot_dialog(id == SAVE_STATE, NULL);
         suspended--;
         break;
     case LIBRARY:
@@ -368,7 +561,7 @@ static void command(HWND w, int id)
         library_command(id);
         break;
     case RESET_LAYOUT:
-        zoom = 0;
+        zoom = toolbar = 0;
         status = 1;
         focus_key = -1;
         views_reset();
@@ -422,44 +615,7 @@ static void command(HWND w, int id)
                    "About Ural-1", MB_OK | MB_ICONINFORMATION);
         break;
     case HELP:
-        if (example.active && view_help(w, 1))
-            break;
-        if (GetSystemMetrics(SM_CYSCREEN) < 620) {
-            MessageBox(
-                w,
-                "RUN A PROGRAM\nShift+F5   Load the mounted tape\nF5  Run     F6  Stop     Ctrl+R  "
-                "Reset\nF7  Step    F8  One tact\nPrograms > Tutorials guides each step.\n\n"
-                "INSPECT THE MACHINE\nCtrl+D   Debugger     Ctrl+P   Printer\nHover for English "
-                "hints. Tab selects a key. Space presses it.\nCtrl+Tab jumps groups. Use 1 and the "
-                "arrows\nfor "
-                "inscriptions and 0 to fit the desk.\n\n"
-                "SAVE YOUR WORK\nCtrl+S   Save magnetic tape\nCtrl+O   Open punched tape\nStop "
-                "before saving a session from File.",
-                "Operating Ural-1", MB_OK);
-            break;
-        }
-        MessageBox(w,
-                   "RUN A PROGRAM\n"
-                   "Shift+F5  Load tape     F5  Run     F6  Stop     F7  Step     F8  One tact\n"
-                   "Division prints 320000000000. Addition and Loop pause after loading.\n"
-                   "Programs > Tutorials guides each step. Software library includes Debug.\n\n"
-                   "INSPECT THE MACHINE\n"
-                   "Ctrl+D  Debugger     Ctrl+R  Reset     Ctrl+P  Printer\n"
-                   "Hover for register values and English hints. Tab selects a key. Space presses "
-                   "it.\nCtrl+Tab jumps groups. Shift reverses direction.\n"
-                   "0  Fit     1  Actual size     + / -  Zoom     Arrow keys  Scroll\n"
-                   "Enter one digit per column. Left is command, right is number.\n"
-                   "Lower side key transfers, upper releases. Try 221345, transfer, F7.\n"
-                   "After Addition, turn on inspection bits 12, 8 and 3 to see the sum.\n\n"
-                   "TAPES AND SESSIONS\n"
-                   "Ctrl+O  Open punched tape     Ctrl+S  Save magnetic tape (*MT unsaved)\n"
-                   "Choose File > New blank magnetic tape, then Magnetic recording.\n"
-                   "Load, save, reopen and run Magnetic playback. Save sessions while stopped.\n\n"
-                   "POWER AND CLOCK\n"
-                   "Switch on mains, then heat. Wait for bias before turning on the anode.\n"
-                   "Restore power bypasses the wait. Right clock knob starts or stops the\n"
-                   "stopwatch, then clears it. Left resets immediately.",
-                   "Operating Ural-1", MB_OK);
+        explain(w, example.active ? V_LIBRARY : V_DESK);
         break;
     default:
         if (id >= OPEN_P)
@@ -508,6 +664,68 @@ static int shortcut(WPARAM key)
         return ACTUAL;
     }
     return -1;
+}
+static void context_menu(HWND w, LPARAM lp)
+{
+    POINT pt;
+    int item, cmd, related;
+    char value[256];
+    HMENU menu;
+    if (lp == -1) {
+        RECT f;
+        item = focus_key >= 0 ? focus_key : lens >= 0 ? CONTROLS + lens : -1;
+        if (item < 0)
+            return;
+        f = item < CONTROLS ? hits[item] : lenses[item - CONTROLS];
+        pt.x = (f.left + f.right) / 2;
+        pt.y = (f.top + f.bottom) / 2;
+        ClientToScreen(w, &pt);
+    } else {
+        POINT local;
+        pt.x = (short)LOWORD(lp);
+        pt.y = (short)HIWORD(lp);
+        local = pt;
+        ScreenToClient(w, &local);
+        lp = MAKELPARAM(local.x, local.y);
+        item = hit_test(lp);
+        if (item < 0) {
+            item = locate(lp, lenses, LAMPS);
+            if (item < 0)
+                return;
+            item += CONTROLS;
+        }
+    }
+    if (item < CONTROLS)
+        control_hint(item, value);
+    else
+        lamp_value(item - CONTROLS, value);
+    related = (item >= MAG_STOP && item <= TAPE_STOP) ||
+                      (item >= CONTROLS + MODES && item < CONTROLS + MODES + 2)
+                  ? DRIVES
+              : (item >= PRINT_I && item <= PRINT_SUM) ||
+                      (item >= CONTROLS + MODES + 2 && item <= CONTROLS + MODES + 5)
+                  ? PAPER
+                  : DEBUGGER;
+    menu = CreatePopupMenu();
+    AppendMenu(menu, MF_STRING, 1, "&Explain...");
+    AppendMenu(menu, MF_STRING, 2, "&Zoom to this item");
+    AppendMenu(menu, MF_STRING, 3,
+               item >= CONTROLS && item < CONTROLS + PHI ? "&Copy octal register"
+                                                         : "&Copy description");
+    AppendMenu(menu, MF_STRING, related,
+               related == DRIVES  ? "Tape &drives"
+               : related == PAPER ? "&Printer"
+                                  : "&Debugger");
+    cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, w, NULL);
+    DestroyMenu(menu);
+    if (cmd == 1)
+        explain(w, VIEW_COUNT + item);
+    else if (cmd == 2)
+        center_item(w, item, 1);
+    else if (cmd == 3)
+        message(copy_value(w, value) ? "Copied." : "Cannot open clipboard.");
+    else if (cmd)
+        command(w, cmd);
 }
 static LRESULT CALLBACK window_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
 {
@@ -566,6 +784,12 @@ static LRESULT CALLBACK window_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         scroll(w, msg == WM_VSCROLL, LOWORD(wp), HIWORD(wp));
         return 0;
     case WM_MOUSEMOVE:
+        if (locating) {
+            POINT now_at;
+            if (GetCursorPos(&now_at) && parked.x == now_at.x && parked.y == now_at.y)
+                return 0;
+            locating = 0;
+        }
         id = hit_test(lp);
         {
             int next_lens = id < 0 ? locate(lp, lenses, LAMPS) : -1;
@@ -580,6 +804,7 @@ static LRESULT CALLBACK window_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
             SetCursor(LoadCursor(NULL, available(id) ? IDC_CROSS : IDC_NO));
         return 0;
     case WM_LBUTTONDOWN:
+        locating = 0;
         SetFocus(w);
         focus_key = -1;
         lens = -1;
@@ -596,10 +821,22 @@ static LRESULT CALLBACK window_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
             UpdateWindow(w);
         }
         return 0;
+    case WM_CONTEXTMENU:
+        context_menu(w, lp);
+        return 0;
+    case WM_KEYUP:
+        if (wp != VK_SPACE)
+            break;
     case WM_SETFOCUS:
     case WM_KILLFOCUS:
+        key_down = -1;
         InvalidateRect(w, NULL, FALSE);
         return 0;
+    case WM_CANCELMODE:
+        key_down = -1;
+        pressed = -1;
+        InvalidateRect(w, NULL, FALSE);
+        break;
     case WM_CAPTURECHANGED:
         pressed = -1;
         InvalidateRect(w, NULL, FALSE);
@@ -614,6 +851,7 @@ static LRESULT CALLBACK window_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     case WM_KEYDOWN:
         if (wp == VK_ESCAPE) {
+            key_down = -1;
             run.alert[0] = run.note[0] = 0;
             focus_key = hover = lens = -1;
             if (GetCapture() == w)
@@ -630,10 +868,9 @@ static LRESULT CALLBACK window_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
             if (!(lp & 0x40000000)) {
                 int key = focus_key;
                 if (available(key)) {
-                    pressed = hover = key;
+                    key_down = key;
                     InvalidateRect(w, NULL, FALSE);
                     UpdateWindow(w);
-                    pressed = hover = -1;
                 }
                 command(w, key);
             }
@@ -651,11 +888,19 @@ static LRESULT CALLBACK window_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         }
         break;
     case WM_COMMAND:
+        if (lp && GetParent((HWND)lp) == w)
+            SetFocus(w);
         command(w, LOWORD(wp));
         return 0;
     case WM_CLOSE:
         if (example.active) {
             command(w, BACK);
+            return 0;
+        }
+        if (guard && run.cpu.device && run.cpu.device != URAL1_RECORD &&
+            MessageBox(w, "Interrupt this tape transfer and exit?", "Ural-1",
+                       MB_OKCANCEL | MB_DEFBUTTON2 | MB_ICONEXCLAMATION) != IDOK) {
+            run.last_ms = GetTickCount();
             return 0;
         }
         ural1_pause(&run.cpu);
@@ -664,6 +909,9 @@ static LRESULT CALLBACK window_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
                        MB_YESNO | MB_ICONQUESTION) != IDYES)
             return 0;
         if (safe_to_close()) {
+            pref_write("Toolbar", toolbar);
+            pref_write("Confirm", guard);
+            pref_write("Animations", animations);
             pref_write("Zoom", zoom);
             pref_write("Status", status);
             pref_write("Left", offset[0]);
@@ -711,6 +959,10 @@ static HMENU menu_bar(void)
     ITEM(OPEN_STATE, "Open sess&ion...");
     ITEM(SAVE_STATE, "Save session as (&U1S)...");
     SEP;
+    recent_menu = CreatePopupMenu();
+    AppendMenu(recent_menu, MF_STRING, REMEMBER, "&Remember files");
+    AppendMenu(recent_menu, MF_STRING, FORGET, "&Clear history");
+    AppendMenu(sub, MF_POPUP, (UINT)recent_menu, "&Recent files");
     ITEM(EXIT_APP, "E&xit");
     MENU("&Machine");
     ITEM(INITIAL, "&Initial start\tShift+F5");
@@ -729,6 +981,7 @@ static HMENU menu_bar(void)
     ITEM(PUNCH_OUTPUT, "Perforation");
     ITEM(GROUP_COUNT, "Count groups");
     SEP;
+    ITEM(GUARD, "&Confirm destructive actions");
     ITEM(POWER_OFF, "Power off");
     ITEM(RESTORE_POWER, "Restore power");
     MENU("&Programs");
@@ -750,6 +1003,8 @@ static HMENU menu_bar(void)
     ITEM(PAPER, "&Printer\tCtrl+P");
     ITEM(DEBUGGER, "&Debugger...\tCtrl+D");
     ITEM(DRIVES, "&Tape drives");
+    ITEM(TOOLBAR, "Tool&bar");
+    ITEM(ANIMATE, "A&nimations");
     ITEM(STATUS, "&Status bar");
     SEP;
     ITEM(FIT, "&Fit window\t0");
@@ -784,6 +1039,10 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPSTR args, int show)
         return 1;
     desk_window = w;
     views_init();
+    toolbar = pref_read("Toolbar", 0, 0, 1);
+    animations = pref_read("Animations", 1, 0, 1);
+    guard = pref_read("Confirm", 0, 0, 1);
+    toolbar_height = max(30, GetSystemMetrics(SM_CYMENU) + 12);
     view_attach(w, V_DESK);
     status = pref_read("Status", 1, 0, 1);
     zoom = pref_read("Zoom", 0, 0, 400);
@@ -804,14 +1063,13 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPSTR args, int show)
     UpdateWindow(w);
     while (GetMessage(&msg, NULL, 0, 0) > 0) {
         if (msg.message == WM_KEYDOWN && msg.wParam == VK_F1) {
-            HWND control = GetFocus();
-            suspended++;
-            if (!view_help(msg.hwnd, example.active))
-                command(w, HELP);
-            if (control && IsWindowVisible(control) && IsWindowEnabled(control))
-                SetFocus(control);
-            suspended--;
-            run.last_ms = GetTickCount();
+            int topic = source_view(msg.hwnd);
+            HWND owner = msg.hwnd;
+            while (GetWindowLong(owner, GWL_STYLE) & WS_CHILD)
+                owner = GetParent(owner);
+            if (topic == V_DESK && example.active)
+                topic = V_LIBRARY;
+            explain(owner, topic);
             continue;
         }
         if (msg.message == WM_KEYDOWN && msg.hwnd != w &&

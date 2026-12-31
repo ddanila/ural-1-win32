@@ -21,7 +21,7 @@ expected = set(Path("tests/imports.txt").read_text().split())
 assert imports == expected, imports ^ expected
 # Inspect the object code before linking. Linear disassembly of a whole
 # PE misreads padding between runtime functions as instructions.
-for obj in ("views", "draw", "main", "cpu", "printer", "media", "session", "example", "library", "debug", "inspector", "snapshot"):
+for obj in ("reference", "views", "draw", "main", "cpu", "printer", "media", "session", "example", "library", "debug", "inspector", "snapshot"):
     listing = exe.parent / (obj + ".asm")
     subprocess.run(["wdis", "-a", f"-l={listing}", listing.with_suffix(".obj")],
                    check=True)
@@ -33,14 +33,15 @@ for obj in ("views", "draw", "main", "cpu", "printer", "media", "session", "exam
 print(f"{exe.stat().st_size} bytes, i386 GUI 4.0, {len(imports)} imports")
 
 # Classic Explorer and taskbar variants with an AND mask for each DIB.
-icon = Path("build/lamp.ico").read_bytes()
-assert unpack_from("<HHH", icon) == (0, 1, 4)
-variants = set()
-for i in range(4):
-    w, h, _, _, planes, bits, size, offset = unpack_from("<4BHHII", icon, 6 + 16*i)
-    assert w == h and planes == 1
-    assert unpack_from("<IiiHH", icon, offset) == (40, w, h*2, 1, bits)
-    assert size == 40 + 4*(1 << bits) + w*h*bits//8 + 4*h
-    assert icon[offset:offset+size] in exe.read_bytes()
-    variants.add((w, bits))
-assert variants == {(16, 4), (32, 4), (16, 8), (32, 8)}
+for name in ("lamp", "drive", "paper", "books", "debug", "guide"):
+    icon = Path(f"build/{name}.ico").read_bytes()
+    assert unpack_from("<HHH", icon) == (0, 1, 4)
+    variants = set()
+    for i in range(4):
+        w, h, _, _, planes, bits, size, offset = unpack_from("<4BHHII", icon, 6 + 16*i)
+        assert w == h and planes == 1
+        assert unpack_from("<IiiHH", icon, offset) == (40, w, h*2, 1, bits)
+        assert size == 40 + 4*(1 << bits) + w*h*bits//8 + 4*h
+        assert icon[offset:offset+size] in exe.read_bytes()
+        variants.add((w, bits))
+    assert variants == {(16, 4), (32, 4), (16, 8), (32, 8)}

@@ -51,6 +51,23 @@ done
 finish
 grep -q '^DebuggerTab=1' "$ini"
 for view in Library Listing Printer Drives Debugger; do grep -q "^$view=" "$ini"; done
+# Start with an explicit opt-in and one valid recent punched tape.
+printf '[View]\nRemember=1\nRecent0=0Z:%s\n' "$(realpath decks/guide-add.upt | tr / '\\')" >"$ini"
+start
+xdotool key --delay 100 alt+f r 1 alt+v b alt+v n alt+m c
+sleep .4
+import -window root build/preferences.png
+finish
+grep -q '^Toolbar=1' "$ini"
+grep -q '^Animations=0' "$ini"
+grep -q '^Confirm=1' "$ini"
+grep -q '^Recent0=0Z:' "$ini"
+start
+xdotool key --delay 100 alt+f r c alt+v r
+finish
+if grep -q '^Recent0=' "$ini"; then exit 1; fi
+grep -q '^Remember=1' "$ini"
+grep -q '^Toolbar=0' "$ini"
 # The settings destination cannot be opened as a file, even as root.
 mv "$ini" "$dir/reset"
 mkdir "$ini"

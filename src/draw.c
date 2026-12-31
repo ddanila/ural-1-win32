@@ -8,11 +8,13 @@ static HBRUSH lit, ink, paper, glass;
 static const ConsoleState *display_state;
 RECT hits[CONTROLS], lenses[LAMPS];
 static HPEN quiet, normal_pen;
-static POINT lamps[LAMPS];
+static POINT lamps[LAMPS], centers[CONTROLS + LAMPS];
 static HBRUSH shades[3];
 static int px(int n);
 static void hit(int id, int x, int y, int rx, int ry)
 {
+    centers[id].x = x;
+    centers[id].y = y + (id >= WATCH ? 0 : 514);
     SetRect(hits + id, dx + px(x - rx), dy + px(y - ry), dx + px(x + rx) + 1, dy + px(y + ry) + 1);
 }
 static HBRUSH light(int id)
@@ -136,7 +138,7 @@ static void label(int x, int y, int h, int pitch, const char *s)
         step = pitch * scale / WIDTH;
 
     step = max(step, 4);
-    vector = ht >= 10 && step >= 7;
+    vector = ht >= 11 && step >= 8;
     if (vector) {
         height = ht;
         width = min((ht * 3 + 2) / 4, step - max(2, px(2)));
@@ -165,7 +167,7 @@ static void number(int x, int y, int n)
 {
     char b[5];
     wsprintfA(b, "%d", n);
-    label(x, y, 11, 9, b);
+    label(x, y, 11, n < 10 ? 10 : 9, b);
 }
 /* Sine in thousandths for each minute on the dial. */
 static int sine(int i)
@@ -249,6 +251,8 @@ static void lens_face(int x, int y, int id)
 }
 static void lamp(int x, int y, int id)
 {
+    centers[CONTROLS + id].x = x;
+    centers[CONTROLS + id].y = y;
     SetRect(lenses + id, X(x - 15), Y(y - 14), X(x + 15) + 1, Y(y + 14) + 1);
     if (scale >= 1400)
         SelectObject(dc, ink);
@@ -256,6 +260,10 @@ static void lamp(int x, int y, int id)
     SelectObject(dc, paper);
     if (scale >= 1400)
         ring(x, y, 13);
+    if (scale >= 2100) {
+        line(x - 7, y - 12, x - 2, y - 12);
+        line(x + 2, y + 12, x + 7, y + 12);
+    }
     lamps[id].x = x;
     lamps[id].y = y;
     lens_face(x, y, id);
@@ -341,6 +349,8 @@ static void toggle(int x, int y, int id)
     lever[3] = lever[5] = tip * d;
     SelectObject(dc, display_state->key[id] ? ink : paper);
     polygon(x, y, lever, 4);
+    if (scale >= 1450 && !display_state->key[id])
+        line(x + 2, y + d * 6, x + 3, y + d * (tip - 3));
     SelectObject(dc, paper);
     disk(x, y + tip * d, 5,
          display_state->pressed == id ? lit
@@ -364,6 +374,10 @@ static void button(int x, int y, int id)
     if (!pushed && scale >= 1100)
         ring(x, y, radius - 3);
     disk(x, y + (pushed ? 2 : -1), pushed ? 10 : 12, pushed ? shades[1] : latch ? lit : paper);
+    if (scale >= 1300 && !pushed) {
+        line(x - 6, y + 10, x + 6, y + 10);
+        line(x - 5, y + 11, x + 5, y + 11);
+    }
     if (pushed || latch)
         line(x - 6, y + 6, x + 6, y + 6);
     SelectObject(dc, normal_pen);
@@ -426,7 +440,7 @@ static void meter(void)
               : i == 250 ? "250"
                          : "300");
     }
-    label(185, 154, 14, 11, "V");
+    label(185, 153, 15, 12, "V");
     gauge_point(display_state->volts, 111, &tx, &ty);
     line(185 + (tx - 185) * 65 / (250 - ty), 185, tx, ty);
     disk(185, 213, 8, ink);
@@ -504,7 +518,7 @@ static void plate(void)
     static const int star[] = {0, -6, 2, -2, 7, -2, 3, 1, 4, 6, 0, 3, -4, 6, -3, 1, -7, -2, -2, -2};
     int i;
     box(787, 68, 246, 94, 7);
-    if (scale >= 1900)
+    if (scale >= 1550)
         box(790, 71, 240, 88, 5);
     for (i = 0; i < 4; i++)
         screw(794 + 232 * (i % 2), 75 + 80 * (i / 2), 3);
@@ -512,7 +526,7 @@ static void plate(void)
     polygon(910, 78, star, 10);
     text(957, 73, "МП И СА");
     label(910, 88, 10, 8, "УНИВЕРСАЛЬНАЯ АВТОМАТИЧЕСКАЯ");
-    label(910, 101, 10, 7, "ЦИФРОВАЯ ВЫЧИСЛИТЕЛЬНАЯ МАШИНА");
+    label(910, 101, 10, 8, "ЦИФРОВАЯ ВЫЧИСЛИТЕЛЬНАЯ МАШИНА");
     for (i = 0; i < 3; i++) {
         line(812 + 5 * i, 133 - 6 * i, 847, 133 - 6 * i);
         line(970, 133 - 6 * i, 1005 + 5 * i, 133 - 6 * i);
@@ -754,4 +768,49 @@ void instruments(HDC target, int width, int left, int top, const ConsoleState *s
                  const ConsoleState *previous)
 {
     render(target, width, left, top, s, previous);
+}
+
+/* Draw a magnified detail in a separate clipped control. Keep the desktop's
+   hit map and lamp positions intact for the next incremental repaint. */
+void illustration(HDC target, int id, int width, int height, const ConsoleState *state,
+                  const char *caption)
+{
+    RECT saved_hits[CONTROLS], saved_lenses[LAMPS], r;
+    POINT saved_lamps[LAMPS];
+    HGDIOBJ pen;
+    int x = centers[id].x, y = centers[id].y;
+    const char *q = caption;
+    int count = 0;
+    int detail = id >= DIAL1 && id < WATCH ? 1800 : 2400;
+    int saved = SaveDC(target);
+    while (*q) {
+        readchar(&q);
+        count++;
+    }
+    if (!saved)
+        return;
+    memcpy(saved_hits, hits, sizeof hits);
+    memcpy(saved_lenses, lenses, sizeof lenses);
+    memcpy(saved_lamps, lamps, sizeof lamps);
+    IntersectClipRect(target, 0, 0, width, height - 25);
+    render(target, detail, width / 2 - x * detail / WIDTH, (height - 25) / 2 - y * detail / WIDTH,
+           state, NULL);
+    r = id < CONTROLS ? hits[id] : lenses[id - CONTROLS];
+    InflateRect(&r, 3, 3);
+    FrameRect(target, &r, GetSysColorBrush(COLOR_HIGHLIGHT));
+    RestoreDC(target, saved);
+    memcpy(hits, saved_hits, sizeof hits);
+    memcpy(lenses, saved_lenses, sizeof lenses);
+    memcpy(lamps, saved_lamps, sizeof lamps);
+    SetRect(&r, 0, height - 25, width, height);
+    FillRect(target, &r, GetSysColorBrush(COLOR_WINDOW));
+    pen = CreatePen(PS_SOLID, 1, GetSysColor(COLOR_WINDOWTEXT));
+    if (pen) {
+        HGDIOBJ old = SelectObject(target, pen);
+        scale = WIDTH;
+        dx = dy = 0;
+        label(width / 2, height - 20, 13, min(9, (width - 8) / max(count, 1)), caption);
+        SelectObject(target, old);
+        DeleteObject(pen);
+    }
 }

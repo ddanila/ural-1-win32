@@ -18,7 +18,7 @@ int pref_read(const char *key, int fallback, int low, int high)
 }
 /* Accumulate key=value strings and replace the section once on exit.
    Rewriting the file per setting is very slow on a real floppy drive. */
-static char settings[1536];
+static char settings[1536 + RECENTS * (MAX_PATH + 24)];
 static size_t used;
 static void store(const char *key, const char *value)
 {
@@ -34,6 +34,50 @@ void pref_write(const char *key, int value)
     sprintf(buf, "%d", value);
     store(key, buf);
 }
+int animations = 1, keep_history;
+char recent[RECENTS][MAX_PATH];
+int recent_type[RECENTS];
+
+void remember(int kind, const char *path)
+{
+    int i;
+    char copy[MAX_PATH];
+    if (!keep_history || !*path || strlen(path) >= MAX_PATH || strpbrk(path, "\r\n\t"))
+        return;
+    strcpy(copy, path);
+    for (i = 0; i < RECENTS - 1; i++)
+        if (!lstrcmpi(copy, recent[i]))
+            break;
+    for (; i > 0; i--) {
+        strcpy(recent[i], recent[i - 1]);
+        recent_type[i] = recent_type[i - 1];
+    }
+    strcpy(recent[0], copy);
+    recent_type[0] = kind;
+}
+static void history_settings(int save)
+{
+    int i;
+    if (save)
+        pref_write("Remember", keep_history);
+    else
+        keep_history = pref_read("Remember", 0, 0, 1);
+    if (!keep_history)
+        return;
+    for (i = RECENTS - 1; i >= 0; i--) {
+        char key[16], buf[MAX_PATH + 4];
+        sprintf(key, "Recent%d", i);
+        if (save) {
+            if (recent[i][0]) {
+                sprintf(buf, "%d%s", recent_type[i], recent[i]);
+                store(key, buf);
+            }
+        } else if (GetPrivateProfileString(section, key, "", buf, sizeof buf, ini) > 1 &&
+                   strchr("013", buf[0]) &&
+                   ((buf[2] == ':' && buf[3] == '\\') || (buf[1] == '\\' && buf[2] == '\\')))
+            remember(buf[0] - '0', buf + 1);
+    }
+}
 void views_init(void)
 {
     char *p;
@@ -43,6 +87,7 @@ void views_init(void)
         return;
     }
     strcpy(p + 1, "URAL1.INI");
+    history_settings(0);
 }
 static void position(int id, int restore)
 {
@@ -98,6 +143,7 @@ void views_save(void)
             continue;
         store(names[i], buf);
     }
+    history_settings(1);
     /* Avoid the Win95 profile cache retaining an old section across disk changes. */
     {
         FILE *out = fopen(ini, "wb");
@@ -123,36 +169,14 @@ void views_reset(void)
                 ShowWindow(windows[i], view_show(i));
         }
 }
-int view_help(HWND source, int guided)
+int source_view(HWND source)
 {
-    static const char *tips[] = {
-        "Follow the highlighted controls. Load with Shift+F5, then use F7 to step or F5 to run. F6 "
-        "pauses.\n\nReturn to console restores your previous machine, tapes and paper.",
-        "Scroll to pause following. View > Last page returns to live output. [P] marks "
-        "perforation.\n\nCopy takes the selection or current page. Save all writes the entire "
-        "roll. Tear off clears it.",
-        "Punched tape is read only. For recording, insert a blank magnetic tape and clear write "
-        "protection.\n\nF6 pauses. Finish or reset an active transfer before changing media. "
-        "Ctrl+S saves magnetic tape.",
-        "Search by title, ID or source. Choose Available to run for the 16 bundled "
-        "programs.\n\nEnter runs a selected example. Debug starts paused. Listing opens the "
-        "transliterated source. For guided lessons use Programs > Tutorials.",
-        "Previous and Next change pages. Copy uses the current page. Export saves the original "
-        "UTF-8 listing.\n\nFollow PC tracks loaded instructions. Select a mapped line to toggle an "
-        "address breakpoint.",
-        "Drum uses octal addresses. F9 toggles an execution breakpoint. Write accepts a range such "
-        "as 0204-0205.\n\nTrace shows the selected instruction before and after execution. F5 "
-        "runs, F6 pauses, F7 steps and F8 advances one tact."};
-    int i;
     while (source) {
+        int i;
         for (i = 0; i < VIEW_COUNT; i++)
-            if (windows[i] == source) {
-                if (i == V_DESK && !guided)
-                    return 0;
-                MessageBox(source, tips[i], i ? names[i] : "Programs and tutorials", MB_OK);
-                return 1;
-            }
+            if (windows[i] == source)
+                return i;
         source = GetParent(source);
     }
-    return 0;
+    return V_DESK;
 }

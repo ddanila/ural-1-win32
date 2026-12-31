@@ -3,6 +3,7 @@ BeginPaint
 BitBlt
 CharUpperA
 CheckMenuItem
+ClientToScreen
 CloseClipboard
 CloseHandle
 CommDlgExtendedError
@@ -18,8 +19,11 @@ CreateWindowExA
 DefWindowProcA
 DeleteDC
 DeleteFileA
+DeleteMenu
 DeleteObject
+DestroyMenu
 DestroyWindow
+DialogBoxParamA
 DispatchMessageA
 DrawFocusRect
 DrawTextA
@@ -27,6 +31,7 @@ Ellipse
 EmptyClipboard
 EnableMenuItem
 EnableWindow
+EndDialog
 EndPaint
 ExitProcess
 FillRect
@@ -44,6 +49,8 @@ GetCursorPos
 GetDC
 GetDeviceCaps
 GetDlgCtrlID
+GetDlgItem
+GetDlgItemTextA
 GetFileAttributesA
 GetFileType
 GetFocus
@@ -52,6 +59,7 @@ GetKeyState
 GetLastError
 GetLocalTime
 GetMenu
+GetMenuItemCount
 GetMessageA
 GetModuleFileNameA
 GetModuleFileNameW
@@ -69,8 +77,10 @@ GetSysColorBrush
 GetSystemMetrics
 GetTempFileNameA
 GetTempPathA
+GetTextMetricsA
 GetTickCount
 GetVersion
+GetWindowLongA
 GetWindowPlacement
 GetWindowRect
 GetWindowTextA
@@ -79,6 +89,7 @@ GlobalFree
 GlobalLock
 GlobalUnlock
 InflateRect
+IntersectClipRect
 InvalidateRect
 IsDialogMessageA
 IsIconic
@@ -106,7 +117,10 @@ ReadFile
 RegisterClassA
 ReleaseCapture
 ReleaseDC
+RestoreDC
 RoundRect
+SaveDC
+ScreenToClient
 SelectObject
 SendMessageA
 SetBkColor
@@ -116,6 +130,7 @@ SetClipboardData
 SetConsoleCtrlHandler
 SetConsoleMode
 SetCursor
+SetDlgItemTextA
 SetEnvironmentVariableA
 SetFilePointer
 SetFocus
@@ -132,6 +147,7 @@ ShowScrollBar
 ShowWindow
 SystemParametersInfoA
 TextOutA
+TrackPopupMenu
 TranslateMessage
 UnhandledExceptionFilter
 UnionRect

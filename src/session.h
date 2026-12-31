@@ -54,6 +54,7 @@ typedef struct {
     uint64_t due;
     char name[2][MAX_PATH], note[180], alert[180];
 } Session;
+extern int animations;
 extern Session run;
 extern HWND desk_window;
 extern const char *program_names[PROGRAMS];
@@ -91,7 +92,17 @@ void views_reset(void);
 void views_save(void);
 void view_attach(HWND w, int id);
 int view_show(int id);
-int view_help(HWND source, int guided);
+int source_view(HWND source);
+#define RECENTS 6
+extern char recent[RECENTS][MAX_PATH];
+extern int recent_type[RECENTS], keep_history;
+void remember(int kind, const char *path);
+int open_tape(int mag, const char *file);
+void lamp_value(int id, char *buf);
+const char *roman(unsigned index);
+int reference(HWND owner, int topic);
+void illustration(HDC target, int id, int width, int height, const ConsoleState *state,
+                  const char *caption);
 int pref_read(const char *key, int fallback, int low, int high);
 void pref_write(const char *key, int value);
 void debug_preferences(int save);

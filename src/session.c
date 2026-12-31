@@ -493,7 +493,7 @@ void control_hint(int id, char *buf)
         strcat(buf, blocked(id));
     }
 }
-void lamp_hint(int id, char *buf)
+static void lamp_reading(int id, char *buf, int copy)
 {
     static const char *modes[] = {"Magnetic recording or playback",
                                   "Punched tape input",
@@ -552,6 +552,13 @@ void lamp_hint(int id, char *buf)
         digits = 6;
     }
     octal(v, value, digits);
+    if (copy) {
+        strcpy(buf, v);
+        return;
+    }
     sprintf(buf, "%s  /  bit %d = %d  /  %s octal%s", name, bit + 1, (int)((value >> bit) & 1), v,
             run.power < 4 ? "  (power off)" : "");
 }
+
+void lamp_hint(int id, char *buf) { lamp_reading(id, buf, 0); }
+void lamp_value(int id, char *buf) { lamp_reading(id, buf, 1); }

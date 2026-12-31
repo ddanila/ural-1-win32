@@ -5,7 +5,7 @@ from pathlib import Path
 pack = struct.pack
 
 
-def lamp(size, depth):
+def lamp(size, depth, kind):
     # Hand-set radii for each size. Six flat sides surround the retaining ring.
     palette = [0x000000, 0x800000, 0x008000, 0x808000, 0x000080, 0x800080,
                0x008080, 0xC0C0C0, 0x808080, 0xFF0000, 0x00FF00, 0xFFFF00,
@@ -22,7 +22,26 @@ def lamp(size, depth):
             a, b = 2*x-size+1, 2*y-size+1
             r = a*a + b*b
             edge = max(abs(b)*8, abs(a)*7+abs(b)*4)
-            if edge > 7*size:
+            u, v = x*16//size, y*16//size
+            if kind != "lamp":
+                if not (1 <= u <= 14 and 2 <= v <= 13):
+                    bits |= 1 << (31-x)
+                    color = 0
+                elif u in (1, 14) or v in (2, 13):
+                    color = ink
+                elif kind == "paper":
+                    color = (8 if u in (2, 13) and v%2 else ink
+                             if v in (5, 7, 9) and 4 <= u <= 10 else 15)
+                elif kind == "drive":
+                    dist = min((u-5)**2, (u-10)**2) + (v-7)**2
+                    color = (ink if dist in (0, 4, 5) or v == 11 else
+                             amber if dist < 4 else steel)
+                elif kind == "debug":
+                    color = 10 if u%3 and v in (4, 5, 8, 11) and u < 13 else ink
+                else:
+                    color = (ink if u in (4, 5) else 15 if v in (5, 6)
+                             and u in range(7, 13) else 4 if kind == "books" else 2)
+            elif edge > 7*size:
                 color = 0
                 bits |= 1 << (31-x)
             elif edge > 7*size-15:
@@ -44,12 +63,13 @@ def lamp(size, depth):
             + b"".join(pack("<I", c) for c in palette).ljust(colors*4, b"\0") + pixels + mask)
 
 
-directory = bytearray(pack("<HHH", 0, 1, 4))
-images = bytearray()
-for bits in (4, 8):
-    for width in (16, 32):
-        data = lamp(width, bits)
-        directory.extend(pack("<4BHHII", width, width, (1 << bits) % 256, 0,
-                              1, bits, len(data), 70 + len(images)))
-        images.extend(data)
-Path("build/lamp.ico").write_bytes(directory + images)
+for kind in ("lamp", "paper", "drive", "debug", "books", "guide"):
+    directory = bytearray(pack("<HHH", 0, 1, 4))
+    images = bytearray()
+    for bits in (4, 8):
+        for width in (16, 32):
+            data = lamp(width, bits, kind)
+            directory.extend(pack("<4BHHII", width, width, (1 << bits) % 256, 0,
+                                  1, bits, len(data), 70 + len(images)))
+            images.extend(data)
+    Path(f"build/{kind}.ico").write_bytes(directory + images)

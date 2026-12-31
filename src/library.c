@@ -62,7 +62,7 @@ static HWND view(const char *title, int width, int height)
     wc.lpszClassName = "UralSoftware";
     wc.lpfnWndProc = view_proc;
     wc.hInstance = GetModuleHandle(NULL);
-    wc.hIcon = LoadIcon(wc.hInstance, MAKEINTRESOURCE(1));
+    wc.hIcon = LoadIcon(wc.hInstance, MAKEINTRESOURCE(5));
     wc.hCursor = LoadCursor(NULL, IDC_ARROW);
     wc.hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1);
     if (!registered)
@@ -230,7 +230,7 @@ static void open_browser(void)
 
 /* Listings stay in UTF-8. Transliterate only the page currently being read.
    Page boundaries fall at line breaks so a Cyrillic character cannot split. */
-static const char *roman(unsigned index)
+const char *roman(unsigned index)
 {
     static const char *names[] = {"A",  "B",  "V",  "G",    "D",  "E", "Zh", "Z", "I",  "Y", "K",
                                   "L",  "M",  "N",  "O",    "P",  "R", "S",  "T", "U",  "F", "Kh",

@@ -108,6 +108,7 @@ static int save_magnetic(int as)
     lstrcpy(run.name[1], path);
     run.detached = 0;
     run.changed = 0;
+    remember(1, path);
     message("Magnetic tape saved.");
     return 1;
 }
@@ -173,13 +174,17 @@ int mount_text(int magnetic, const char *name, const char *text)
 {
     return install(magnetic, name, text, 0);
 }
-static int open_tape(int mag)
+int open_tape(int mag, const char *file)
 {
     char path[MAX_PATH] = "", *data = NULL;
     FILE *f;
     long n;
     int ok = 0;
-    if (!choose_file(desk_window, path, mag, 0))
+    if (!tape_enabled(mag ? OPEN_M : OPEN_P))
+        return 0;
+    if (file)
+        lstrcpyn(path, file, MAX_PATH);
+    else if (!choose_file(desk_window, path, mag, 0))
         return 0;
     f = fopen(path, "rb");
     if (f) {
@@ -198,6 +203,8 @@ static int open_tape(int mag)
         return error(
             desk_window,
             "Cannot load tape. Check the format, memory and 4 MiB limit. Current media unchanged.");
+    if (ok > 0)
+        remember(mag, path);
     return ok > 0;
 }
 int tape_command(int id)
@@ -224,7 +231,7 @@ int tape_command(int id)
     switch (id) {
     case OPEN_P:
     case OPEN_M:
-        return open_tape(id == OPEN_M);
+        return open_tape(id == OPEN_M, NULL);
     case NEW_M:
         ok = install(1, "", NULL, 1);
         if (!ok)
@@ -252,8 +259,65 @@ int tape_command(int id)
     }
     return 1;
 }
+/* The core commits the final reduced position (including coast) at completion.
+   During travel the strip indicates movement only, never inferred tape data. */
+static uint64_t travel(int mag)
+{
+    uint64_t pos = mag ? m->magnetic_position : m->punched_position;
+    if (m->device && !m->seeking && (m->device != URAL1_PUNCH) == mag &&
+        m->elapsed > m->tape_started + m->lag[mag])
+        pos += m->elapsed - m->tape_started - m->lag[mag];
+    return pos;
+}
+static void transport(HDC dc, int mag)
+{
+    int y = mag ? 210 : 76, x, k;
+    int mounted = (mag ? m->magnetic.zones : m->punched.zones) != NULL;
+    int active = m->device && (m->device != URAL1_PUNCH) == mag;
+    int phase = animations ? (int)((travel(mag) / 6000000) % 12) : 0;
+    RECT r;
+    SetRect(&r, 22, y - 20, 502, y + 20);
+    HGDIOBJ old = SelectObject(dc, GetStockObject(WHITE_BRUSH));
+    FillRect(dc, &r, GetStockObject(WHITE_BRUSH));
+    FrameRect(dc, &r, GetStockObject(BLACK_BRUSH));
+    if (mounted) {
+        RoundRect(dc, 32, y - 13, 492, y + 14, 26, 26);
+        RoundRect(dc, 38, y - 7, 486, y + 8, 14, 14);
+        for (x = 56 + phase; x < 470; x += 12) {
+            if (!mag) {
+                Ellipse(dc, x, y - 12, x + 4, y - 8);
+                Ellipse(dc, 522 - x, y + 9, 526 - x, y + 13);
+            } else {
+                MoveToEx(dc, x, y - 13, NULL);
+                LineTo(dc, x - 4, y - 7);
+                MoveToEx(dc, 522 - x, y + 7, NULL);
+                LineTo(dc, 526 - x, y + 13);
+            }
+        }
+    }
+    for (k = 0; k < 2; k++) {
+        x = k ? 478 : 45;
+        Ellipse(dc, x - 7, y - 7, x + 8, y + 8);
+        Ellipse(dc, x - 2, y - 2, x + 3, y + 3);
+    }
+    SelectObject(dc, GetStockObject(active ? BLACK_BRUSH : WHITE_BRUSH));
+    RoundRect(dc, 249, y - 17, 275, y - 4, 4, 4);
+    if (active && !m->seeking && m->length) {
+        SetRect(&r, 60, y - 2, 60 + 400 * min(m->progress, m->length) / m->length, y + 3);
+        FillRect(dc, &r, GetStockObject(BLACK_BRUSH));
+    }
+    SelectObject(dc, old);
+}
 static LRESULT CALLBACK drive_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
 {
+    if (msg == WM_PAINT) {
+        PAINTSTRUCT ps;
+        HDC dc = BeginPaint(w, &ps);
+        transport(dc, 0);
+        transport(dc, 1);
+        EndPaint(w, &ps);
+        return 0;
+    }
     if (msg == WM_CLOSE) {
         ShowWindow(w, SW_HIDE);
         return 0;
@@ -307,11 +371,14 @@ static void drive_label(int mag)
         if (!*path)
             path = "Untitled";
         sprintf(line, "%u zone%s   |   %lu ms   |   %s%s   |   %s", drive->count,
-                drive->count == 1 ? "" : "s",
-                (unsigned long)((mag ? m->magnetic_position : m->punched_position) / 1000000),
-                state, mag && run.changed ? " * Unsaved" : "", path);
+                drive->count == 1 ? "" : "s", (unsigned long)(travel(mag) / 1000000), state,
+                mag && run.changed ? " * Unsaved" : "", path);
     }
     if (strcmp(line, previous[mag])) {
+        RECT band;
+        int top = mag ? 190 : 56;
+        SetRect(&band, 22, top, 502, top + 40);
+        InvalidateRect(drives, &band, FALSE);
         SetWindowText(info[mag], line);
         strcpy(previous[mag], line);
     }
@@ -335,29 +402,42 @@ void drives_view(int open)
         wc.lpszClassName = "TapeView";
         wc.lpfnWndProc = drive_proc;
         wc.hInstance = GetModuleHandle(NULL);
-        wc.hIcon = LoadIcon(wc.hInstance, MAKEINTRESOURCE(1));
+        wc.hIcon = LoadIcon(wc.hInstance, MAKEINTRESOURCE(3));
         wc.hCursor = LoadCursor(NULL, IDC_ARROW);
         wc.hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1);
         RegisterClass(&wc);
         drives = CreateWindow(wc.lpszClassName, "Tape drives", WS_CAPTION | WS_SYSMENU | WS_POPUP,
-                              20, 60, 534, 310, desk_window, NULL, wc.hInstance, NULL);
+                              20, 60, 534, 398, desk_window, NULL, wc.hInstance, NULL);
         if (!drives)
             return;
         view_attach(drives, V_DRIVES);
-        part("BUTTON", "Punched tape  (.upt)", BS_GROUPBOX, 10, 7, 506, 86, 0);
-        part("BUTTON", "Magnetic tape  (.umt)", BS_GROUPBOX, 10, 101, 506, 120, 0);
+        part("BUTTON", "Punched tape  (.upt)", BS_GROUPBOX, 10, 7, 506, 128, 0);
+        part("BUTTON", "Magnetic tape  (.umt)", BS_GROUPBOX, 10, 141, 506, 166, 0);
         info[0] = part("STATIC", "", SS_NOPREFIX | SS_PATHELLIPSIS, 22, 28, 482, 18, 0);
-        info[1] = part("STATIC", "", SS_NOPREFIX | SS_PATHELLIPSIS, 22, 122, 482, 18, 0);
+        info[1] = part("STATIC", "", SS_NOPREFIX | SS_PATHELLIPSIS, 22, 162, 482, 18, 0);
         for (i = 0; i < 10; i++) {
-            int y = i < 3 ? 53 : i < 7 ? 147 : 181, col = i < 3 ? i : i < 7 ? i - 3 : i - 7;
+            int y = i < 3 ? 100 : i < 7 ? 234 : 268, col = i < 3 ? i : i < 7 ? i - 3 : i - 7;
             buttons[i] =
                 part("BUTTON", names[i], WS_TABSTOP | (i == 6 ? BS_CHECKBOX : BS_PUSHBUTTON),
                      22 + col * 122, y, 114, 28, ids[i]);
         }
-        info[2] = part("STATIC", "", SS_LEFT | SS_NOPREFIX, 22, 234, 482, 40, 0);
+        info[2] = part("STATIC", "", SS_LEFT | SS_NOPREFIX, 22, 316, 482, 40, 0);
     }
     if (!drives || (!open && !IsWindowVisible(drives)))
         return;
+    {
+        static int was_active, animated;
+        for (i = 0; i < 2; i++) {
+            if (open || animated != animations || was_active || m->device) {
+                RECT band;
+                int top = i ? 190 : 56;
+                SetRect(&band, 22, top, 502, top + 40);
+                InvalidateRect(drives, &band, FALSE);
+            }
+        }
+        was_active = !!m->device;
+        animated = animations;
+    }
     drive_label(0);
     drive_label(1);
     for (i = 0; i < 10; i++) {

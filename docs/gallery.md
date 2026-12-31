@@ -53,7 +53,16 @@ bit was on for only part of the display interval.
 | Try an example | [Library](library.png) · [Listing](listing.png) · [Guided Addition](guide.png) |
 | Inspect execution | [Drum](debugger.png) · [Following the program counter](mapped.png) · [Trace](trace.png) · [Breakpoints](rules.png) |
 
+Search for `schetchik` in the [offline reference](reference.png) and
+choose **Locate on console**. The [context menu](context.png) can copy
+the whole counter. The [optional toolbar](toolbar.png) sits below the desk.
+
 ## Windows 95
+
+The [16-color printer](win95.png) shows plain and perforated
+lines together. In the [tape window](win95-transfer.png), Division is paused
+during punched input. The dark segment shows the completed fraction of
+the current transfer.
 
 The English Windows 95 guest at 1024 × 768 uses 256 colors. Open the
 [printer](win95-print.png), [debugger](win95-debug.png) and

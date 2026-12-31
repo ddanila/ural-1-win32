@@ -333,7 +333,7 @@ int snapshot_load(FILE *f, int prompt)
     free(s);
     return ok;
 }
-void snapshot_dialog(int save)
+void snapshot_dialog(int save, const char *file)
 {
     char path[MAX_PATH] = "";
     FILE *f;
@@ -342,11 +342,15 @@ void snapshot_dialog(int save)
         message("Stop the operator console first.");
         return;
     }
-    if (!choose_file(desk_window, path, 3, save))
+    if (file)
+        lstrcpyn(path, file, MAX_PATH);
+    else if (!choose_file(desk_window, path, 3, save))
         return;
     if (save) {
-        if (save_file(desk_window, path, snapshot_write))
+        if (save_file(desk_window, path, snapshot_write)) {
+            remember(3, path);
             message("Session saved.");
+        }
         return;
     }
     f = fopen(path, "rb");
@@ -357,6 +361,8 @@ void snapshot_dialog(int save)
         MessageBox(desk_window,
                    "Unable to load session. Check version, file integrity, memory and disk space.",
                    "Ural-1", MB_ICONEXCLAMATION);
+    if (ok == 1)
+        remember(3, path);
     if (ok == 1)
         message("Restored. Use Save As for the restored magnetic tape.");
 }

@@ -171,7 +171,24 @@ provides the warm-up convention of 150 seconds in Real and five seconds
 at the other speeds. The historical references and limits of this
 interpretation are listed above.
 
-The optional `[View]` section of `URAL1.INI` contains presentation state.
+The renderer applies up to 100 ms of lamp persistence and 160 ms of
+needle movement to a display copy while running in Real or Fast. Stop,
+Slow and power loss show the current projection immediately. The drives
+illustrate tape travel from machine time after start lag and use the core's
+committed position on completion. The printer decorates its current page
+using the first visible edit row and fixed-font height. The arrow follows
+accepted output lines, including feeds. None of these graphics count as
+physical measurements or change the shared core.
+
+F1 uses the console renderer in a clipped owner-drawn control. The guide
+restores the desktop hit rectangles and lamp positions before returning.
+The search covers 212 controls, 161 lamps and nine operating topics.
+The trace compares the selected instruction's two samples by XOR, with
+three marks per octal digit and four per hexadecimal flag digit.
+
+The optional `[View]` section of `URAL1.INI` stores presentation state,
+confirmation preferences and, only by opt-in, six recent paths with file
+types. Recent opens use the ordinary loaders and media safeguards.
 Each window stores its normal rectangle and maximize flag. On launch
 the rectangle is clamped to the available work area. The INI is written
 in one pass on exit. Both Windows 95 displays restored a zoomed, scrolled
@@ -183,8 +200,8 @@ and recording retain the complete text format.
 ## Verification
 
 Run `make check` from the repository root. The Watcom executable is a
-459,264-byte i386 Windows GUI program with subsystem version 4.0.
-All four 16- and 32-pixel icon images at 4 and 8 bits per pixel are checked in the executable.
+501,248-byte i386 Windows GUI program with subsystem version 4.0.
+The audit checks all six icon sets in the executable at 16 and 32 pixels and both 4 and 8 bits per pixel.
 The import audit covers KERNEL32, USER32, GDI32 and COMDLG32. The
 object checks cover the CPU, session, storage, printer, renderer and
 window code. A physical 386 without an FPU remains untested.
@@ -197,10 +214,10 @@ window code. A physical 386 without an FPU remains untested.
 | Watcom example tests | 16 jobs, two tutorials, 16 byte-exact UTF-8 exports, injected failures and 24 session restores with unsaved tape and 300 lines of paper passed |
 | Watcom debugger and sessions | Decode, breakpoints, all 16 jobs with pauses, overlay mappings, 4,101-row recording, wraparound, failed recording, damaged files, paper and mid-transfer and division restores passed |
 | Wine debugger at all five resolutions | Debug example, pause at 0020, step to 0021 with listing follow, trace, rules and verified completion passed |
-| Wine layout tests | Settings round trip, off-screen window, invalid values, reset, unavailable INI and F1 help in six views |
+| Wine layout tests | Settings round trip, off-screen window, invalid values, reset, unavailable INI, recent files, toolbar, confirmations, animation and F1 help in six views |
 | Wine instrumented renderer | 32 resize and repaint cycles including four minimize and restore pairs, zero failed GDI releases and zero tracked objects left |
-| Windows 95 4.00.950, English | Launch, zoom, scroll, division, addition with single steps, recording, save, reopen, playback and exit at 640 × 480 with 16 colors |
-| Windows 95 at 1024 × 768 | [Division and printer](win95-print.png), zoom, pan, fit, [debugger at 0016](win95-debug.png), Era demo verification, return to Division, F1 and exit passed |
+| Windows 95 4.00.950, English at 640 × 480, 16 colors | Division, [perforation](win95.png), search, locate, toolbar, trace, canceled power-off and exit |
+| Windows 95 at 1024 × 768 | [Division and printer](win95-print.png), [tape progress](win95-transfer.png), canceled reset during transfer, [trace at 0016](win95-trace.png), magnetic recording, save, reopen, playback at 0030, search, locate, toolbar and exit |
 | [Windows 95 library](win95-era.png) | Search, page two of square, both tutorials, lib-sqrt, era-demo, production, Return to console and exit passed |
 | [Windows 95 debugger](win95-trace.png) | Division trace with before and after values. Saved Addition at 0022, stepped, restored and resumed to 0026. Stopped the Era translator at 0020, followed two steps in the listing and resumed to Verified |
 

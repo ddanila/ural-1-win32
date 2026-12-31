@@ -32,7 +32,7 @@ build/decks.c: src/embed.py $(wildcard decks/*.upt) | build
 build/decks.obj: build/decks.c
 	wcc386 $(FLAGS) -fo=$@ -fr=build/decks.err $<
 
-$(EXE): build/inspector.obj build/library.obj build/main.obj build/draw.obj $(COMMON) build/app.res
+$(EXE): build/reference.obj build/inspector.obj build/library.obj build/main.obj build/draw.obj $(COMMON) build/app.res
 	wlink system nt_win option quiet,stack=262144,resource=build/app.res name $@ $(addprefix file ,$(filter %.obj,$^))
 
 run: all
@@ -45,9 +45,9 @@ check: all build/inspect.exe build/jobs.exe build/stress.exe build/operator.exe 
 clean:
 	rm -rf build
 
-build/stress.exe: build/inspector.obj src/library.c tests/resources.c tests/fixtures.c $(COMMON) src/draw.c src/main.c src/console.h src/session.h src/library.h src/debug.h $(CORE)/ural1.h | build
+build/stress.exe: build/reference.obj build/inspector.obj src/library.c tests/resources.c tests/fixtures.c $(COMMON) src/draw.c src/main.c src/console.h src/session.h src/library.h src/debug.h $(CORE)/ural1.h | build
 	wcc386 $(FLAGS) -fo=build/stress.obj -fr=build/stress.err tests/resources.c
-	wlink system nt_win option quiet,stack=262144 name $@ file build/stress.obj file build/inspector.obj $(addprefix file ,$(COMMON))
+	wlink system nt_win option quiet,stack=262144 name $@ file build/stress.obj file build/reference.obj file build/inspector.obj $(addprefix file ,$(COMMON))
 
 build/operator.exe: tests/operator.c $(COMMON) src/session.h src/console.h
 	wcc386 $(FLAGS) -fo=build/operator.obj -fr=build/operator.err $<

@@ -136,6 +136,7 @@ static void caption(void)
     HMENU menu = GetMenu(window);
     sprintf(title, "Printer - %lu %s", roll->count, roll->count == 1 ? "line" : "lines");
     SetWindowText(window, title);
+    InvalidateRect(window, NULL, FALSE);
     sprintf(title, "Page %lu of %lu   |   %s %u   |   %s   |   %s", roll->page + 1, last_page() + 1,
             run.cpu.count_groups ? "Groups" : "Counter", run.cpu.print_count,
             roll->follow ? "Follow" : "Paused",
@@ -148,6 +149,65 @@ static void caption(void)
     EnableMenuItem(menu, PREVIOUS_PAGE, MF_BYCOMMAND | (roll->page ? MF_ENABLED : MF_GRAYED));
     EnableMenuItem(menu, NEXT_PAGE,
                    MF_BYCOMMAND | (roll->page < last_page() ? MF_ENABLED : MF_GRAYED));
+}
+/* The gutter tracks EDIT rows without putting any decoration into the text. */
+static BYTE punched_rows[ROWS];
+static int visible_rows;
+static void stationery(HWND w, HDC dc)
+{
+    RECT r, area;
+    TEXTMETRIC tm;
+    int side, first, y, row, x;
+    HGDIOBJ font = SelectObject(dc, GetStockObject(ANSI_FIXED_FONT));
+    HGDIOBJ pen = SelectObject(dc, GetStockObject(BLACK_PEN));
+    HGDIOBJ brush = SelectObject(dc, GetSysColorBrush(COLOR_BTNFACE));
+    GetTextMetrics(dc, &tm);
+    GetClientRect(w, &r);
+    r.bottom -= 60;
+    first = SendMessage(edit, EM_GETFIRSTVISIBLELINE, 0, 0);
+    for (side = 0; side < 2; side++) {
+        x = side ? r.right - 32 : 8;
+        SetRect(&area, x, 8, x + 24, r.bottom);
+        FillRect(dc, &area, sheet);
+        for (row = first, y = 8; y + tm.tmHeight <= r.bottom; row++, y += tm.tmHeight) {
+            int k, mid = y + tm.tmHeight / 2;
+            int edge = x + (side ? 17 : 7);
+            Ellipse(dc, edge - 3, mid - 3, edge + 4, mid + 4);
+            for (k = 0; k < tm.tmHeight - 2; k += 4) {
+                int seam = x + (side ? 10 : 14);
+                MoveToEx(dc, seam, y + k, NULL);
+                LineTo(dc, seam, y + k + 2);
+            }
+            if (!(row % 32)) {
+                for (k = 0; k < 24; k += 4) {
+                    MoveToEx(dc, x + k, y, NULL);
+                    LineTo(dc, x + k + 2, y);
+                }
+            }
+            if (row >= visible_rows)
+                continue;
+            if (side && punched_rows[row]) {
+                for (k = -4; k <= 4; k += 4) {
+                    SetRect(&area, x + 2, mid + k - 1, x + 6, mid + k + 1);
+                    FillRect(dc, &area, GetStockObject(BLACK_BRUSH));
+                }
+            }
+            if (!side && roll->page * ROWS + row + 1 == roll->count) {
+                POINT arrow[3];
+                arrow[0].x = arrow[2].x = x + 16;
+                arrow[1].x = x + 23;
+                arrow[0].y = mid - 5;
+                arrow[1].y = mid;
+                arrow[2].y = mid + 5;
+                SelectObject(dc, GetStockObject(BLACK_BRUSH));
+                Polygon(dc, arrow, 3);
+                SelectObject(dc, GetSysColorBrush(COLOR_BTNFACE));
+            }
+        }
+    }
+    SelectObject(dc, brush);
+    SelectObject(dc, pen);
+    SelectObject(dc, font);
 }
 static void refresh(void)
 {
@@ -163,8 +223,11 @@ static void refresh(void)
         warning("Cannot read the printer spool.");
         return;
     }
-    for (i = 0; i < n; i++)
+    visible_rows = n;
+    for (i = 0; i < n; i++) {
+        punched_rows[i] = !strncmp(rows[i], "[P] ", 4);
         at += sprintf(at, "%s\r\n", rows[i]);
+    }
     *at = 0;
     painting = 1;
     SetWindowText(edit, text);
@@ -181,6 +244,14 @@ static LRESULT CALLBACK paper_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
 {
     char name[MAX_PATH] = "paper.txt";
     switch (msg) {
+    case WM_PAINT: {
+        PAINTSTRUCT ps;
+        HDC dc = BeginPaint(w, &ps);
+        if (edit)
+            stationery(w, dc);
+        EndPaint(w, &ps);
+        return 0;
+    }
     case WM_GETMINMAXINFO:
         ((MINMAXINFO *)lp)->ptMinTrackSize.x = 440;
         ((MINMAXINFO *)lp)->ptMinTrackSize.y = 164;
@@ -191,12 +262,13 @@ static LRESULT CALLBACK paper_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
     case WM_CTLCOLORSTATIC:
         if ((HWND)lp != edit)
             break;
+        SetTextColor((HDC)wp, RGB(0, 0, 0));
         SetBkColor((HDC)wp, paper_color);
         return (LRESULT)sheet;
     case WM_SIZE:
         if (edit && footer) {
             int h = max(1, (int)HIWORD(lp) - 68);
-            MoveWindow(edit, 8, 8, max(1, (int)LOWORD(lp) - 16), h, TRUE);
+            MoveWindow(edit, 32, 8, max(1, (int)LOWORD(lp) - 64), h, TRUE);
             MoveWindow(footer, 10, h + 12, max(1, (int)LOWORD(lp) - 20), 18, TRUE);
             MoveWindow(prev_button, 8, h + 34, 99, 26, TRUE);
             MoveWindow(next_button, 113, h + 34, 99, 26, TRUE);
@@ -205,7 +277,9 @@ static LRESULT CALLBACK paper_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     case WM_COMMAND:
         if (lp && LOWORD(wp) == 1) {
-            if (LOWORD(wp) == 1 && HIWORD(wp) == EN_VSCROLL && !painting && GetFocus() == edit) {
+            if (HIWORD(wp) == EN_VSCROLL)
+                InvalidateRect(w, NULL, FALSE);
+            if (HIWORD(wp) == EN_VSCROLL && !painting && GetFocus() == edit) {
                 roll->follow = 0;
                 caption();
                 CheckMenuItem(GetMenu(w), FOLLOW, MF_BYCOMMAND | MF_UNCHECKED);
@@ -273,7 +347,7 @@ void print_view(int open)
         wc.lpszClassName = "PrinterView";
         wc.lpfnWndProc = paper_proc;
         wc.hInstance = GetModuleHandle(NULL);
-        wc.hIcon = LoadIcon(wc.hInstance, MAKEINTRESOURCE(1));
+        wc.hIcon = LoadIcon(wc.hInstance, MAKEINTRESOURCE(2));
         wc.hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1);
         wc.hCursor = LoadCursor(NULL, IDC_ARROW);
         RegisterClass(&wc);
@@ -294,7 +368,7 @@ void print_view(int open)
         AppendMenu(view, MF_STRING, LAST_PAGE, "&Last page");
         AppendMenu(bar, MF_POPUP, (UINT)file, "&Paper");
         AppendMenu(bar, MF_POPUP, (UINT)view, "&View");
-        window = CreateWindow(wc.lpszClassName, "Printer", WS_OVERLAPPEDWINDOW,
+        window = CreateWindow(wc.lpszClassName, "Printer", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
                               max(0, GetSystemMetrics(SM_CXSCREEN) - 512), 55, 495, 267,
                               desk_window, bar, wc.hInstance, NULL);
         if (!window)
@@ -312,8 +386,8 @@ void print_view(int open)
         SendMessage(follow_button, WM_SETFONT, (WPARAM)GetStockObject(DEFAULT_GUI_FONT), FALSE);
         GetClientRect(window, &r);
         edit = CreateWindow("EDIT", "",
-                            WS_VISIBLE | WS_CHILD | WS_TABSTOP | WS_BORDER | ES_READONLY |
-                                ES_MULTILINE | WS_VSCROLL | ES_AUTOVSCROLL | ES_NOHIDESEL,
+                            WS_VISIBLE | WS_CHILD | WS_TABSTOP | ES_READONLY | ES_MULTILINE |
+                                WS_VSCROLL | ES_AUTOVSCROLL | ES_NOHIDESEL,
                             0, 0, r.right, r.bottom, window, (HMENU)1, wc.hInstance, NULL);
         footer = CreateWindow("STATIC", "", WS_CHILD | WS_VISIBLE | SS_LEFT | SS_NOPREFIX, 0, 0, 1,
                               1, window, NULL, wc.hInstance, NULL);
