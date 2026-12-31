@@ -3,7 +3,13 @@ set -eu
 export WINEPREFIX="$PWD/build/smoke-wine" WINEARCH=win32 WINEDEBUG=-all
 if [[ $# == 0 ]]; then
     rm -f build/resources.txt
-    timeout 90 xvfb-run -a wine32 build/stress.exe
+    build/reference build/host.bin
+    timeout 100 xvfb-run -a bash -ec '
+        wine32 build/compare.exe build/wat.bin
+        cmp build/host.bin build/wat.bin
+        wine32 build/operator.exe
+        wine32 build/stress.exe
+    '
     grep -Fx "32 cycles, 0 outstanding, 0 errors" build/resources.txt
     for res in 1024x768 1920x1080; do
         timeout 100 xvfb-run -a -s "-screen 0 ${res}x24" bash "$0" "$res"
@@ -20,14 +26,12 @@ shot() {
     import -window root "build/$res-$1.png"
 }
 xdotool mousemove 0 0
-shot off
-xdotool key d
-shot demo
+shot ready
 xdotool key 1 plus plus
 shot zoom
 xdotool key Right Right Down Down
 shot pan
-xdotool key minus 0 d
+xdotool key minus 0
 shot fit
 xdotool key alt+h a
 shot about
@@ -42,6 +46,19 @@ xdotool mouseup 1 mousemove 0 0
 shot resized
 xdotool mousemove 250 15 click --repeat 2 --delay 80 1 mousemove 0 0
 shot maximize
+xdotool key alt+m f alt+m i
+timeout 15 xdotool search --onlyvisible --sync --name '^Printer - 2 lines' >/dev/null
+shot division
+width=${res%x*}
+xdotool mousemove $((width-200)) 68 click 1 key alt+F4
+sleep .3
+xdotool mousemove 28 130 click 1 mousemove 0 0 key alt+p 2 alt+m i
+sleep .7
+# F7 on the test X server.
+xdotool key --delay 100 73 73 73 73 73
+xdotool key ctrl+p
+timeout 10 xdotool search --onlyvisible --sync --name '^Printer - 3 lines' >/dev/null
+shot addition
 xdotool key alt+f x
 wait "$pid"
 trap - EXIT

@@ -19,3 +19,16 @@ the compiler, linker, resource compiler, headers and runtime. The optional
 bootstrap fetches the original binary distribution with its own license.
 Windows and Wine retain their own licenses. The screenshots document the
 application running in those environments.
+
+## Emulator and software
+
+The shared [DAC C core](https://github.com/ddanila/dac-emulation/tree/f4c6bb85/machines/ural1)
+is © 2026 Danila Sukharev, MIT. The six [DAC decks](https://github.com/ddanila/dac/tree/8ff43440f5de299737735fcea556f20f6a785851/public/ural-1)
+are editorial reconstructions by Danila Sukharev from the
+[Ural-1 research project](https://github.com/ddanila/ural-1).
+The seven initial input words in the visitor deck come from Zhdanyuk,
+*Control panel manual*, pp. 17–19 (Z18–20). Those words are **outside
+the MIT license**, including when embedded in the executable. The other
+input includes substitute data. The film demonstration reconstructs
+lamp observations. No original tape, film or photograph is distributed.
+See the [DAC credits](https://github.com/ddanila/dac/blob/8ff43440f5de299737735fcea556f20f6a785851/NOTICE.md).

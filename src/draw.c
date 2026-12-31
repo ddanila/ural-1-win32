@@ -6,6 +6,19 @@ static HDC dc;
 static int scale, dx, dy;
 static HBRUSH lit, ink, paper;
 static const ConsoleState *display_state;
+RECT hits[CONTROLS];
+static POINT lamps[LAMPS];
+static HBRUSH shades[3];
+static int px(int n);
+static void hit(int id, int x, int y, int rx, int ry)
+{
+    SetRect(hits + id, dx + px(x - rx), dy + px(y - ry), dx + px(x + rx) + 1, dy + px(y + ry) + 1);
+}
+static HBRUSH light(int id)
+{
+    int b = display_state->lamp[id];
+    return !b ? paper : b < 40 ? shades[0] : b < 120 ? shades[1] : b < 210 ? shades[2] : lit;
+}
 static int px(int n) { return (n * scale + WIDTH / 2) / WIDTH; }
 static int X(int n) { return dx + px(n); }
 static int Y(int n) { return dy + px(n); }
@@ -245,7 +258,10 @@ static void clock_face(int x, int y)
     ring(x, y + 27, 14);
     for (i = 0; i < 60; i += 5)
         spoke(x, y + 27, i, 10, 13);
-    spoke(x, y + 27, display_state->second, 0, 10);
+    spoke(x, y, display_state->second, 0, 45);
+    spoke(x, y + 27, display_state->watch, 0, 10);
+    hit(WATCH, x + 57, y + 27, 15, 15);
+    hit(WATCH_RESET, x - 57, y + 27, 15, 15);
     for (i = 0; i < 2; i++) {
         int pos = i ? display_state->minute : display_state->hour * 5 + display_state->minute / 12;
         int len = i ? 40 : 28;
@@ -263,7 +279,9 @@ static void socket_outline(int x, int y)
 static void lamp(int x, int y, int id)
 {
     socket_outline(x, y);
-    disk(x, y, 11, display_state->lamp[id] ? lit : paper);
+    lamps[id].x = x;
+    lamps[id].y = y;
+    disk(x, y, 11, light(id));
 }
 static void bank(int x, int y, int id, int count)
 {
@@ -335,6 +353,7 @@ static void panel(void)
 static void toggle(int x, int y, int id)
 {
     int d = display_state->key[id] ? -1 : 1;
+    hit(id, x, y, 16, 18);
     socket_outline(x, y);
     ring(x, y, 13);
     line(x - 3, y, x - 5, y + 14 * d);
@@ -344,6 +363,7 @@ static void toggle(int x, int y, int id)
 }
 static void button(int x, int y, int id)
 {
+    hit(id, x, y, 18, 18);
     ring(x, y, 17);
     disk(x, y, 13, display_state->key[id] ? ink : paper);
 }
@@ -376,6 +396,7 @@ static void supply(void)
     meter();
     for (i = 0; i < 2; i++) {
         int x = 117 + i * 130;
+        hit(DIAL1 + i, x, 310, 36, 36);
         ring(x, 310, 28);
         ring(x, 310, 20);
         ring(x, 310, 8);
@@ -448,6 +469,7 @@ static void keyboard(void)
         int x = 612 + 31 * i + 6 * (i / 3) + (i >= 6 ? 39 : 0);
         for (j = 0; j < 8; j++) {
             int y = 197 + 21 * j;
+            hit(DIGIT + 8 * i + 7 - j, x, y, 12, 10);
             disk(x, y, 9, display_state->key[DIGIT + 8 * i + 7 - j] ? lit : paper);
             number(x, y - 5, 7 - j);
         }
@@ -457,6 +479,7 @@ static void keyboard(void)
         int id = i == 0 ? CLEAR_LEFT : i == 1 ? SIGN_PLUS : CLEAR_RIGHT;
         for (j = 0; j < 2; j++) {
             int y = 272 + j * 61;
+            hit(id + j, x, y, 12, 16);
             SelectObject(dc, display_state->key[id + j] ? lit : paper);
             box(x - 11, y - 15, 22, 30, 9);
             SelectObject(dc, paper);
@@ -567,7 +590,8 @@ static void desk(void)
     transport();
     right_side();
 }
-void draw_console(HDC target, int width, int left, int top, const ConsoleState *s)
+static void render(HDC target, int width, int left, int top, const ConsoleState *s,
+                   const ConsoleState *prev)
 {
     HGDIOBJ oldpen, oldbrush;
     HPEN pen;
@@ -580,21 +604,47 @@ void draw_console(HDC target, int width, int left, int top, const ConsoleState *
                                                               : RGB(252, 249, 235));
     ink = CreateSolidBrush(RGB(23, 26, 25));
     lit = CreateSolidBrush(RGB(246, 164, 50));
+    shades[0] = CreateSolidBrush(RGB(253, 231, 184));
+    shades[1] = CreateSolidBrush(RGB(251, 208, 129));
+    shades[2] = CreateSolidBrush(RGB(250, 186, 87));
     pen = CreatePen(PS_SOLID, max(1, px(1)), RGB(23, 26, 25));
     oldpen = SelectObject(dc, pen);
     oldbrush = SelectObject(dc, paper);
-    {
-        RECT sheet;
-        SetRect(&sheet, dx, dy, dx + width, dy + px(HEIGHT));
-        FillRect(dc, &sheet, paper);
+    if (prev) {
+        int i;
+        for (i = 0; i < LAMPS; i++)
+            if (prev->lamp[i] != s->lamp[i])
+                disk(lamps[i].x, lamps[i].y, 11, light(i));
+        if (prev->hour != s->hour || prev->minute != s->minute || prev->second != s->second ||
+            prev->watch != s->watch)
+            clock_face(888, 401);
+    } else {
+        {
+            RECT sheet;
+            SetRect(&sheet, dx, dy, dx + width, dy + px(HEIGHT));
+            FillRect(dc, &sheet, paper);
+        }
+        panel();
+        dy += px(514);
+        desk();
     }
-    panel();
-    dy += px(514);
-    desk();
     SelectObject(dc, oldbrush);
     SelectObject(dc, oldpen);
     DeleteObject(pen);
     DeleteObject(paper);
     DeleteObject(ink);
     DeleteObject(lit);
+    DeleteObject(shades[0]);
+    DeleteObject(shades[1]);
+    DeleteObject(shades[2]);
+}
+
+void draw_console(HDC target, int width, int left, int top, const ConsoleState *s)
+{
+    render(target, width, left, top, s, NULL);
+}
+void instruments(HDC target, int width, int left, int top, const ConsoleState *s,
+                 const ConsoleState *previous)
+{
+    render(target, width, left, top, s, previous);
 }

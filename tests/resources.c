@@ -40,7 +40,7 @@ static void exercise(HWND window)
     for (i = 0; i < 32; i++) {
         SetWindowPos(window, NULL, 0, 0, 640 + i * 9, 440 + i * 7, SWP_NOZORDER);
         SendMessage(window, WM_KEYDOWN, (i & 1) ? '0' : '1', 0);
-        SendMessage(window, WM_KEYDOWN, 'D', 0);
+        SendMessage(window, WM_KEYDOWN, VK_F8, 0);
         UpdateWindow(window);
         if (owned != 2)
             errors++;

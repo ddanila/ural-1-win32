@@ -1,17 +1,21 @@
 export WATCOM ?= $(CURDIR)/build/watcom
 export PATH := $(WATCOM)/binl64:$(PATH)
 export INCLUDE := $(WATCOM)/h:$(WATCOM)/h/nt
+CORE = third_party/dac-emulation/machines/ural1
+FLAGS = -q -bt=nt -3r -fpc -os -w4 -we -za99 -i=$(CORE)
+COMMON = build/cpu.obj build/session.obj build/media.obj build/printer.obj build/decks.obj
 EXE = build/URAL1.EXE
 .PHONY: all clean check run bootstrap
 all: $(EXE)
 bootstrap:
+	git submodule update --init third_party/dac-emulation
 	sh tools/watcom.sh
 
 build:
 	mkdir -p $@
 
-build/%.obj: src/%.c src/console.h | build
-	wcc386 -q -bt=nt -3r -fpc -os -w4 -we -fo=$@ -fr=build/$*.err $<
+build/%.obj: src/%.c src/console.h src/session.h $(CORE)/ural1.h | build
+	wcc386 $(FLAGS) -fo=$@ -fr=build/$*.err $<
 
 build/lamp.ico: src/icon.py | build
 	python3 $<
@@ -19,19 +23,39 @@ build/lamp.ico: src/icon.py | build
 build/app.res: src/app.rc build/lamp.ico
 	wrc -q -r -bt=nt -fo=$@ $<
 
-$(EXE): build/main.obj build/draw.obj build/app.res
-	wlink system nt_win option quiet,stack=65536,resource=build/app.res name $@ file build/main.obj,build/draw.obj
+build/cpu.obj: $(CORE)/ural1.c $(CORE)/ural1.h | build
+	wcc386 $(FLAGS) -fo=$@ -fr=build/cpu.err $<
+
+build/decks.c: src/embed.py $(wildcard decks/*.upt) | build
+	python3 src/embed.py
+
+build/decks.obj: build/decks.c
+	wcc386 $(FLAGS) -fo=$@ -fr=build/decks.err $<
+
+$(EXE): build/main.obj build/draw.obj $(COMMON) build/app.res
+	wlink system nt_win option quiet,stack=262144,resource=build/app.res name $@ $(addprefix file ,$(filter %.obj,$^))
 
 run: all
 	wine32 $(EXE)
 
-check: all build/stress.exe
+check: all build/stress.exe build/operator.exe build/compare.exe build/reference
 	python3 tests/check.py $(EXE)
 	bash tests/smoke.sh
 
 clean:
 	rm -rf build
 
-build/stress.exe: tests/resources.c src/draw.c src/main.c src/console.h | build
-	wcc386 -q -bt=nt -3r -fpc -os -w4 -we -fo=build/stress.obj -fr=build/stress.err tests/resources.c
-	wlink system nt_win option quiet,stack=65536 name $@ file build/stress.obj
+build/stress.exe: tests/resources.c $(COMMON) src/draw.c src/main.c src/console.h src/session.h $(CORE)/ural1.h | build
+	wcc386 $(FLAGS) -fo=build/stress.obj -fr=build/stress.err tests/resources.c
+	wlink system nt_win option quiet,stack=262144 name $@ file build/stress.obj $(addprefix file ,$(COMMON))
+
+build/operator.exe: tests/operator.c $(COMMON) src/session.h src/console.h
+	wcc386 $(FLAGS) -fo=build/operator.obj -fr=build/operator.err $<
+	wlink system nt option quiet,stack=262144 name $@ file build/operator.obj $(addprefix file ,$(COMMON))
+
+build/compare.exe: tests/compare.c build/cpu.obj
+	wcc386 $(FLAGS) -fo=build/compare.obj -fr=build/compare.err $<
+	wlink system nt option quiet,stack=262144 name $@ file build/compare.obj file build/cpu.obj
+
+build/reference: tests/compare.c $(CORE)/ural1.c $(CORE)/ural1.h | build
+	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -I$(CORE) $(filter %.c,$^) -o $@

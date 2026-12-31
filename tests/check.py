@@ -15,13 +15,13 @@ assert "Windows GUI" in headers
 assert re.search(r"MajorSubsystemVersion\s+4\b", headers)
 assert re.search(r"MinorSubsystemVersion\s+0\b", headers)
 libraries = set(re.findall(r"DLL Name: (\S+)", headers))
-assert libraries == {"KERNEL32.DLL", "USER32.DLL", "GDI32.DLL"}, libraries
+assert libraries == {"KERNEL32.DLL", "USER32.DLL", "GDI32.DLL", "COMDLG32.DLL"}, libraries
 imports = set(re.findall(r"<none>\s+\w+\s+(\w+)", headers))
 expected = set(Path("tests/imports.txt").read_text().split())
 assert imports == expected, imports ^ expected
 # Inspect the object code before linking. Linear disassembly of a whole
 # PE misreads padding between runtime functions as instructions.
-for obj in ("draw", "main"):
+for obj in ("draw", "main", "cpu", "printer", "media", "session"):
     listing = exe.parent / (obj + ".asm")
     subprocess.run(["wdis", "-a", f"-l={listing}", listing.with_suffix(".obj")],
                    check=True)

@@ -1,0 +1,80 @@
+#ifndef URAL_SESSION_H
+#define URAL_SESSION_H
+#include "console.h"
+#include "ural1.h"
+#include <stdio.h>
+#include <string.h>
+#include <stdlib.h>
+
+enum Speed { REAL_TIME, SLOW, FAST };
+enum Action {
+    FIT = 401,
+    ACTUAL,
+    LARGER,
+    SMALLER,
+    STATUS,
+    ABOUT,
+    HELP,
+    EXIT_APP,
+    POWER_OFF,
+    RESTORE_POWER,
+    TACT,
+    SPLIT,
+    PR_DEC,
+    PUNCH_OUTPUT,
+    GROUP_COUNT,
+    REAL_MODE,
+    SLOW_MODE,
+    FAST_MODE,
+    PAPER,
+    DRIVES,
+    OPEN_P,
+    OPEN_M,
+    NEW_M,
+    SAVE_M,
+    SAVE_AS_M,
+    PROTECT_M,
+    EJECT_P,
+    EJECT_M,
+    REWIND_P,
+    REWIND_M,
+    PROGRAM = 500
+};
+#define PROGRAMS 6
+typedef struct {
+    struct ural1 cpu;
+    struct ural1_lamps exposure;
+    ConsoleState panel;
+    enum Speed speed;
+    int power, watch, erase, changed, flash, failed;
+    DWORD warm_start, watch_start, held, erase_start, flash_start;
+    DWORD last_ms, slow_ms, notice_ms;
+    uint64_t due;
+    char name[2][MAX_PATH], note[180];
+} Session;
+extern Session run;
+extern HWND desk_window;
+extern const char *program_names[PROGRAMS];
+extern char *programs[PROGRAMS];
+void message(const char *text);
+void rebase(DWORD now);
+void action(int id, DWORD now);
+void advance(DWORD now);
+void project(DWORD now);
+const char *reason(void);
+void control_hint(int id, char *buf);
+void octal(char *s, uint64_t v, int n);
+void fresh(void);
+int available(int id);
+int mount_text(int magnetic, const char *name, const char *text);
+int tape_command(int id);
+int safe_to_close(void);
+void drives_view(int open);
+void print_view(int open);
+void tools_close(void);
+int print_event(const struct ural1_event *ev);
+int choose_file(HWND owner, char *path, int kind, int save);
+int save_file(HWND owner, const char *path, int (*writer)(FILE *));
+int save_zones(FILE *out);
+int save_text(FILE *out);
+#endif

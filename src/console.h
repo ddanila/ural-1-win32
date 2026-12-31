@@ -50,11 +50,18 @@ enum Control {
     PRINT_SUM,
     TRANSFER,
     INSPECT = TRANSFER + 7,
-    CONTROLS = INSPECT + 12
+    DIAL1 = INSPECT + 12,
+    DIAL2,
+    WATCH,
+    WATCH_RESET,
+    CONTROLS
 };
 typedef struct {
     BYTE lamp[LAMPS], key[CONTROLS];
-    int hour, minute, second, volts, selector[2];
+    int hour, minute, second, watch, volts, selector[2];
 } ConsoleState;
 void draw_console(HDC dc, int width, int left, int top, const ConsoleState *state);
+extern RECT hits[CONTROLS];
+void instruments(HDC target, int width, int left, int top, const ConsoleState *s,
+                 const ConsoleState *previous);
 #endif
