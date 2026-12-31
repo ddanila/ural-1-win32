@@ -58,6 +58,21 @@ static void fixtures(HWND window)
     }
     old = SelectObject(surface, bitmap);
     page[1] = 5000;
+    bounds = fopen("build/captions.txt", "w");
+    if (!bounds)
+        errors++;
+    {
+        static const int sizes[] = {450,  585,  620,  740,  780,  840,  900,  974,  1004, 1100,
+                                    1200, 1260, 1400, 1500, 1600, 1800, 2250, 2700, 3600, 7200};
+        for (i = 0; i < (int)LENGTH(sizes); i++) {
+            draw_console(surface, sizes[i], 0, 0, &run.panel);
+            check_centers(hits, CONTROLS);
+            check_centers(lenses, LAMPS);
+        }
+    }
+    if (bounds)
+        fclose(bounds);
+    bounds = NULL;
     for (i = 25; i <= 400; i += 25) {
         draw_console(surface, WIDTH * i / 100, -100, -50, &run.panel);
         check_centers(hits, CONTROLS);
@@ -69,9 +84,34 @@ static void fixtures(HWND window)
     action(POWER_OFF, 0);
     project(0);
     snapshot("off");
+    action(POWER, 0);
+    action(POWER + 2, 0);
+    project(0);
+    snapshot("warm");
     action(RESTORE_POWER, 0);
     project(0);
     snapshot("ready");
+    {
+        static const BYTE steps[] = {0, 20, 80, 150, 255};
+        ConsoleState saved = run.panel;
+        run.panel.pressed = INITIAL;
+        run.panel.key[ERASE_LEFT] = run.panel.key[ERASE_RIGHT] = 1;
+        run.panel.key[ADDRESS_ENABLE] = run.panel.key[MAG_LOCK] = 1;
+        snapshot("controls");
+        for (i = 0; i < 12; i++) {
+            char name[16];
+            run.panel.selector[0] = i;
+            run.panel.selector[1] = 11 - i;
+            run.panel.volts = i * 27;
+            sprintf(name, "dial%d", i);
+            snapshot(name);
+        }
+        for (i = 0; i < LAMPS; i++)
+            run.panel.lamp[i] = steps[i % 5];
+        snapshot("levels");
+        run.panel = saved;
+    }
+
     before = run.panel;
     after = before;
     after.second = (before.second + 1) % 60;

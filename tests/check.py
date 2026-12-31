@@ -1,5 +1,6 @@
 """Audit the cross-built application without loading it."""
 from pathlib import Path
+from struct import unpack_from
 import re
 import subprocess
 import sys
@@ -31,3 +32,16 @@ for obj in ("draw", "main", "cpu", "printer", "media", "session", "example", "li
         assert not re.search(r"^\s+(cmov|f[a-z]|bswap|cpuid|xadd|cmpxchg)|\b[xyz]?mm\d",
                              line), line
 print(f"{exe.stat().st_size} bytes, i386 GUI 4.0, {len(imports)} imports")
+
+# Classic Explorer and taskbar variants with an AND mask for each DIB.
+icon = Path("build/lamp.ico").read_bytes()
+assert unpack_from("<HHH", icon) == (0, 1, 4)
+variants = set()
+for i in range(4):
+    w, h, _, _, planes, bits, size, offset = unpack_from("<4BHHII", icon, 6 + 16*i)
+    assert w == h and planes == 1
+    assert unpack_from("<IiiHH", icon, offset) == (40, w, h*2, 1, bits)
+    assert size == 40 + 4*(1 << bits) + w*h*bits//8 + 4*h
+    assert icon[offset:offset+size] in exe.read_bytes()
+    variants.add((w, bits))
+assert variants == {(16, 4), (32, 4), (16, 8), (32, 8)}

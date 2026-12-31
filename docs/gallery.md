@@ -1,0 +1,69 @@
+# The Ural-1 operator’s desk
+
+[![Console at 1024 × 768 in Wine](console.png)](desk.png)
+
+Open the image for the 1920 × 1080 view. In the program, press **1**
+to see the drawing at its design size. Pan with the arrow keys, use
+**+** for finer detail and press **0** to fit both plates.
+
+## Reading the drawings
+
+The signal panel follows Smolnikov (1961), foldout II.7, scan M329.
+Compare the groups of three lamp bezels, the two Greek indicators above
+the clock and the split between activity and stop lamps. The clock has
+a separate stopwatch dial. At small sizes it drops intermediate ticks
+and numerals to keep the hands visible.
+
+![Signal panel detail at design size](signals.png)
+
+The desk follows foldout II.8, scan M330. The two banks retain the gap
+for the sign keys. Above them, the nameplate carries the illustrated
+year and serial number. The script and monogram use [DAC paths](../NOTICE.md).
+
+![Nameplate and octal keyboard](keys.png)
+
+The supply occupies the left end of the drawing. The address and
+inspection switches are at the right. The meter arc, switch travel,
+screws and button rims are drawn with GDI. A wider gap between some
+captions and extra line breaks keep neighboring controls distinct.
+
+![Supply and voltage selectors](supply.png)
+![Address and inspection switches](switches.png)
+
+The application stacks the two drawings at a common viewing scale.
+The margins, stroke widths, paper tint, lens highlights and colors are
+presentation choices. Fine lettering and fittings depend on zoom.
+See the [control audit](design.md#console-audit) for the mapping to the emulator.
+
+## Reading a run
+
+The [control sample](controls.png) shows a held button and set switches.
+These fixed-clock frames from the test renderer show Division during
+execution and at halt. During execution, a faint lamp indicates that a
+bit was on for only part of the display interval.
+
+![Division running](running.png)
+![Division stopped at 0016](halt.png)
+
+## Around the console
+
+| Task | Views |
+| --- | --- |
+| Load and print | [Tape drives](drives.png) · [Printer](paper.png) |
+| Try an example | [Library](library.png) · [Listing](listing.png) · [Guided Addition](guide.png) |
+| Inspect execution | [Drum](debugger.png) · [Following the program counter](mapped.png) · [Trace](trace.png) |
+
+## Windows 95
+
+The English Windows 95 guest at 1024 × 768 uses 256 colors. Open the
+[printer](win95-print.png), [debugger](win95-debug.png) and
+[verified Era run](win95-era.png) to inspect native controls.
+
+![Windows 95 at 1024 × 768](win95-1024.png)
+
+The same executable also runs at 640 × 480 with 16 colors.
+The compact status bar keeps the stop reason, speed, address, sum and
+elapsed time together. The smallest view omits several captions.
+
+![Division and printer](win95.png)
+![Clock and plate at actual size](win95-zoom.png)

@@ -20,6 +20,9 @@ bootstrap fetches the original binary distribution with its own license.
 Windows and Wine retain their own licenses. The screenshots document the
 application running in those environments.
 
+The pixel and stroke alphabets in `src/lettering.txt` and the lamp icon
+in `src/icon.py` are original artwork for this application under the MIT license.
+
 ## Emulator and software
 
 The shared [DAC C core](https://github.com/ddanila/dac-emulation/tree/f4c6bb85/machines/ural1)

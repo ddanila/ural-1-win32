@@ -78,3 +78,8 @@ build/jobs.exe: tests/jobs.c $(COMMON) src/library.h
 build/inspect.exe: tests/debug.c $(COMMON) src/debug.h
 	wcc386 $(FLAGS) -fo=build/inspect.obj -fr=build/inspect.err $<
 	wlink system nt option quiet,stack=262144 name $@ file build/inspect.obj $(addprefix file ,$(COMMON))
+
+build/lettering.h: src/lettering.py src/lettering.txt | build
+	python3 src/lettering.py
+
+build/draw.obj build/stress.exe: build/lettering.h

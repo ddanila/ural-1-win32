@@ -20,6 +20,7 @@ enum {
     LINE_BREAK,
     SECONDARY
 };
+static HWND search_label;
 static HWND browser, query, category, live, index_box, details, play, listing, summary;
 static HWND debug_play, link_pc, line_break;
 static int linked, last_line, page_base;
@@ -172,12 +173,13 @@ static void filter(void)
 static void resize_browser(int w, int h)
 {
     int split = w * 43 / 100;
-    put(query, 12, 12, split - 14, 24);
-    put(category, split + 6, 12, w - split - 182, 180);
-    put(live, w - 168, 12, 160, 24);
+    put(search_label, 12, 16, 50, 20);
+    put(query, 64, 12, split - 66, 24);
+    put(category, split + 6, 12, w - split - 157, 180);
+    put(live, w - 141, 12, 137, 24);
     put(index_box, 12, 46, split - 14, h - 96);
     put(details, split + 6, 46, w - split - 18, h - 96);
-    put(summary, 12, h - 37, w - 375, 28);
+    put(summary, 12, h - 39, w - 375, 32);
     put(debug_play, w - 363, h - 39, 105, 28);
     put(listing, w - 252, h - 39, 110, 28);
     put(play, w - 134, h - 39, 122, 28);
@@ -190,6 +192,7 @@ static void open_browser(void)
         browser = view("Software library", 836, 506);
         if (!browser)
             return;
+        search_label = child(browser, "STATIC", "&Search", SS_LEFT, 0);
         query = child(browser, "EDIT", "", WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL, QUERY);
         SendMessage(query, EM_LIMITTEXT, 95, 0);
         category =
@@ -206,7 +209,7 @@ static void open_browser(void)
         SendMessage(index_box, LB_SETHORIZONTALEXTENT, 410, 0);
         details = child(browser, "EDIT", "",
                         WS_BORDER | ES_MULTILINE | ES_READONLY | WS_VSCROLL | WS_TABSTOP, DETAILS);
-        SendMessage(details, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELPARAM(6, 6));
+        SendMessage(details, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELPARAM(10, 10));
         summary = label_box(browser, "");
         listing = button_box(browser, "&Listing...", LISTING);
         debug_play = button_box(browser, "&Debug", DEBUG_PLAY);
@@ -287,7 +290,7 @@ static void resize_reader(int w, int h)
     put(link_pc, 8, 5, 120, 24);
     put(line_break, 134, 5, 154, 24);
     put(editor, 8, 34, w - 16, h - 81);
-    put(position, 10, h - 34, w - 370, 24);
+    put(position, 10, h - 37, w - 370, 31);
     put(prev_page, w - 356, h - 39, 72, 29);
     put(next_page, w - 278, h - 39, 64, 29);
     put(copy_button, w - 208, h - 39, 64, 29);
@@ -310,6 +313,7 @@ static void open_listing(int id)
         SendMessage(editor, WM_SETFONT, (WPARAM)GetStockObject(ANSI_FIXED_FONT), TRUE);
         link_pc = child(reader, "BUTTON", "&Follow PC", BS_AUTOCHECKBOX | WS_TABSTOP, LINK_PC);
         line_break = button_box(reader, "Toggle &breakpoint", LINE_BREAK);
+        SendMessage(editor, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELPARAM(8, 8));
         position = label_box(reader, "");
         prev_page = button_box(reader, "&Previous", PREV);
         next_page = button_box(reader, "&Next", NEXT);
@@ -543,8 +547,8 @@ static void layout_guide(int w, int h)
     controls[4] = paper_button;
     controls[5] = more;
     controls[6] = return_key;
-    put(heading, 12, 6, w - 24, 19);
-    put(body, 12, 26, w - 24, h - 63);
+    put(heading, 12, 5, w - 24, 18);
+    put(body, 12, 25, w - 24, h - 61);
     for (i = 0; i < 7; i++)
         put(controls[i], 10 + unit * i, h - 33, (i == 6 ? 2 : 1) * unit - 4, 27);
 }
@@ -621,7 +625,7 @@ void library_update(void)
     if (browser && IsWindowVisible(browser)) {
         enabled(play, selected >= 0 && catalog[selected].bundle && can_enter());
         enabled(debug_play, IsWindowEnabled(play));
-        change(summary, can_enter() ? "Search titles, IDs or sources.   >  Runnable"
+        change(summary, can_enter() ? "Search by title, ID or source.   >  Runnable"
                                     : "Stop and finish the transfer first.");
     }
     if (example.active && linked && reader && IsWindowVisible(reader))
@@ -631,7 +635,7 @@ void library_update(void)
 }
 static void surround(HDC dc, RECT r)
 {
-    InflateRect(&r, 2, 2);
+    InflateRect(&r, 3, 3);
     FrameRect(dc, &r, GetSysColorBrush(COLOR_HIGHLIGHT));
 }
 void guide_cue(HDC dc)
@@ -660,8 +664,15 @@ static LRESULT CALLBACK view_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
 {
     int id = LOWORD(wp);
     switch (msg) {
+    case WM_CTLCOLORSTATIC:
+        if ((HWND)lp == heading) {
+            SetTextColor((HDC)wp, GetSysColor(COLOR_HIGHLIGHTTEXT));
+            SetBkColor((HDC)wp, GetSysColor(COLOR_HIGHLIGHT));
+            return (LRESULT)GetSysColorBrush(COLOR_HIGHLIGHT);
+        }
+        break;
     case WM_GETMINMAXINFO:
-        ((MINMAXINFO *)lp)->ptMinTrackSize.x = 530;
+        ((MINMAXINFO *)lp)->ptMinTrackSize.x = 600;
         ((MINMAXINFO *)lp)->ptMinTrackSize.y = 300;
         return 0;
     case WM_SIZE:

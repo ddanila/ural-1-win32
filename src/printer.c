@@ -136,8 +136,8 @@ static void caption(void)
     HMENU menu = GetMenu(window);
     sprintf(title, "Printer - %lu lines", roll->count);
     SetWindowText(window, title);
-    sprintf(title, "Page %lu/%lu    |    %s %u    |    %s    |    %s", roll->page + 1,
-            last_page() + 1, run.cpu.count_groups ? "Groups" : "Counter", run.cpu.print_count,
+    sprintf(title, "Page %lu of %lu   |   %s %u   |   %s   |   %s", roll->page + 1, last_page() + 1,
+            run.cpu.count_groups ? "Groups" : "Counter", run.cpu.print_count,
             roll->follow ? "Follow" : "Paused",
             roll->waiting ? "Save pending lines" : "[P] Perforated");
     SetWindowText(footer, title);
@@ -178,6 +178,10 @@ static LRESULT CALLBACK paper_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
 {
     char name[MAX_PATH] = "paper.txt";
     switch (msg) {
+    case WM_GETMINMAXINFO:
+        ((MINMAXINFO *)lp)->ptMinTrackSize.x = 440;
+        ((MINMAXINFO *)lp)->ptMinTrackSize.y = 164;
+        return 0;
     case WM_CLOSE:
         ShowWindow(w, SW_HIDE);
         return 0;
@@ -188,9 +192,9 @@ static LRESULT CALLBACK paper_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         return (LRESULT)sheet;
     case WM_SIZE:
         if (edit && footer) {
-            int h = max(1, (int)HIWORD(lp) - 32);
-            MoveWindow(edit, 5, 4, max(1, (int)LOWORD(lp) - 10), h, TRUE);
-            MoveWindow(footer, 10, h + 10, max(1, (int)LOWORD(lp) - 20), 18, TRUE);
+            int h = max(1, (int)HIWORD(lp) - 40);
+            MoveWindow(edit, 8, 8, max(1, (int)LOWORD(lp) - 16), h, TRUE);
+            MoveWindow(footer, 10, h + 15, max(1, (int)LOWORD(lp) - 20), 18, TRUE);
         }
         return 0;
     case WM_COMMAND:
@@ -269,7 +273,7 @@ void print_view(int open)
         {
             HDC screen = GetDC(NULL);
             paper_color =
-                GetDeviceCaps(screen, BITSPIXEL) < 8 ? RGB(255, 255, 255) : RGB(255, 253, 237);
+                GetDeviceCaps(screen, BITSPIXEL) <= 8 ? RGB(255, 255, 255) : RGB(255, 253, 237);
             ReleaseDC(NULL, screen);
         }
         sheet = CreateSolidBrush(paper_color);
@@ -284,19 +288,19 @@ void print_view(int open)
         AppendMenu(bar, MF_POPUP, (UINT)file, "&Paper");
         AppendMenu(bar, MF_POPUP, (UINT)view, "&View");
         window = CreateWindow(wc.lpszClassName, "Printer", WS_OVERLAPPEDWINDOW,
-                              max(0, GetSystemMetrics(SM_CXSCREEN) - 512), 55, 495, 240,
+                              max(0, GetSystemMetrics(SM_CXSCREEN) - 512), 55, 495, 267,
                               desk_window, bar, wc.hInstance, NULL);
         GetClientRect(window, &r);
         edit = CreateWindow("EDIT", "",
-                            WS_VISIBLE | WS_CHILD | ES_READONLY | ES_MULTILINE | WS_VSCROLL |
-                                ES_AUTOVSCROLL | ES_NOHIDESEL,
+                            WS_VISIBLE | WS_CHILD | WS_BORDER | ES_READONLY | ES_MULTILINE |
+                                WS_VSCROLL | ES_AUTOVSCROLL | ES_NOHIDESEL,
                             0, 0, r.right, r.bottom, window, (HMENU)1, wc.hInstance, NULL);
         footer = CreateWindow("STATIC", "", WS_CHILD | WS_VISIBLE | SS_LEFT | SS_NOPREFIX, 0, 0, 1,
                               1, window, NULL, wc.hInstance, NULL);
         SendMessage(footer, WM_SETFONT, (WPARAM)GetStockObject(DEFAULT_GUI_FONT), FALSE);
         SendMessage(window, WM_SIZE, 0, MAKELPARAM(r.right, r.bottom));
         SendMessage(edit, WM_SETFONT, (WPARAM)GetStockObject(ANSI_FIXED_FONT), TRUE);
-        SendMessage(edit, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELPARAM(10, 8));
+        SendMessage(edit, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELPARAM(16, 12));
     }
     if (!window)
         return;

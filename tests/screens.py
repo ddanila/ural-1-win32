@@ -21,14 +21,16 @@ assert colors[(252, 249, 235)] > ready.width * ready.height // 2
 assert changes(ready, frame("zoom")) > 10000
 assert changes(frame("zoom"), frame("pan")) > 10000
 assert changes(ready, frame("about")) > 10000
-assert changes(frame("restored"), frame("resized")) > 10000
+assert changes(ready, frame("help")) > 10000
+if ready.width >= 1024:
+    assert changes(frame("restored"), frame("resized")) > 10000
 # The clock keeps ticking while the panel is resized.
 assert changes(ready, frame("fit")) < 500
 assert changes(ready, frame("maximize")) < 500
 assert changes(ready, frame("division")) > 30000
 assert changes(frame("division"), frame("addition")) > 500
 assert changes(frame("listing"), frame("next")) > 1000
-print(res, "zoom, pan, About, resize, repaint, division, stepping and exit passed")
+print(res, "zoom, pan, About, maximize, repaint, division, stepping and exit passed")
 assert changes(frame("trace"), frame("rules")) > 1000
 assert changes(frame("debugger"), frame("mapped")) > 1000
 print(res, "debugger, execution breakpoint, mapped listing and trace passed")

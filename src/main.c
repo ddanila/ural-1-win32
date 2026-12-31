@@ -21,10 +21,21 @@ static void release(void)
 static void layout(HWND w)
 {
     RECT r;
-    int i;
+    int i, anchor[2];
     static int busy;
     if (busy || IsIconic(w))
         return;
+    /* Preserve the focused control or viewport center across zoom and resize. */
+    for (i = 0; i < 2; i++) {
+        int point = page[i] / 2;
+        if (focus_key >= 0 && !dirty) {
+            RECT f = hits[focus_key];
+            point = i ? (f.top + f.bottom) / 2 : (f.left + f.right) / 2;
+        }
+        anchor[i] =
+            extent[i] ? (point + offset[i] - max(0, (page[i] - extent[i]) / 2)) * 10000 / extent[i]
+                      : 5000;
+    }
     hover = lens = -1;
     busy = 1;
     ShowScrollBar(w, SB_BOTH, zoom != 0);
@@ -40,7 +51,7 @@ static void layout(HWND w)
     extent[1] = (extent[0] * HEIGHT + WIDTH / 2) / WIDTH;
     for (i = 0; i < 2; i++) {
         SCROLLINFO info;
-        offset[i] = max(0, min(offset[i], extent[i] - page[i]));
+        offset[i] = max(0, min(anchor[i] * extent[i] / 10000 - page[i] / 2, extent[i] - page[i]));
         if (!zoom)
             continue;
         info.cbSize = sizeof info;
@@ -138,9 +149,18 @@ static void status_bar(HDC dc, RECT r)
                 "Tape: %.180s   |   Shift+F5  Initial start     F5  Run     F6  Stop     F7  Step  "
                 "   F1  Help",
                 m->punched.zones ? run.name[0] : "empty");
+    if (r.right < 720) {
+        sprintf(line, "%s%s   %s   PC %04o   S %s   %u.%03u s", run.changed ? "*MT " : "", reason(),
+                speeds[run.speed], m->pc, num, ms / 1000, ms % 1000);
+        if (!m->device && id < 0 && lens < 0 && !example.active && run.power == 4 &&
+            (!run.note[0] || GetTickCount() - run.notice_ms >= 2600))
+            sprintf(info, "Tape  %.36s    Shift+F5 Load    F5 Run    F6 Stop    F1 Help",
+                    m->punched.zones ? run.name[0] : "empty");
+    }
     if (run.changed && r.right >= 900)
         strcat(line, "   |   Magnetic tape unsaved");
-    r.left = 7;
+    r.left = 9;
+    r.right -= 8;
     r.top += 3;
     DrawText(dc, line, -1, &r, DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
     r.top += 20;
@@ -180,7 +200,11 @@ static void paint(HWND w)
         memcmp(shown.disabled, next.disabled, CONTROLS) || memcmp(shown.key, next.key, CONTROLS) ||
         shown.volts != next.volts || memcmp(shown.selector, next.selector, sizeof next.selector)) {
         HDC target = cache ? cache : dc;
-        FillRect(target, &r, GetSysColorBrush(COLOR_APPWORKSPACE));
+        /* Continue the drawing paper through the letterbox margins. */
+        HBRUSH margin = CreateSolidBrush(
+            GetDeviceCaps(target, BITSPIXEL) <= 8 ? RGB(255, 255, 255) : RGB(252, 249, 235));
+        FillRect(target, &r, margin);
+        DeleteObject(margin);
         draw_console(target, extent[0], x, y, &next);
         dirty = 0;
     } else if (memcmp(&shown, &next, sizeof next))
@@ -188,6 +212,13 @@ static void paint(HWND w)
     shown = next;
     if (cache)
         BitBlt(dc, 0, 0, r.right, r.bottom, cache, 0, 0, SRCCOPY);
+    if (hover >= 0 || lens >= 0) {
+        RECT outline = hover >= 0 ? hits[hover] : lenses[lens];
+        InflateRect(&outline, 1, 1);
+        FrameRect(
+            dc, &outline,
+            GetSysColorBrush(hover >= 0 && !available(hover) ? COLOR_GRAYTEXT : COLOR_HIGHLIGHT));
+    }
     if (focus_key >= 0 && GetFocus() == w) {
         RECT f = hits[focus_key];
         InflateRect(&f, 2, 2);
@@ -327,32 +358,48 @@ static void command(HWND w, int id)
         SendMessage(w, WM_CLOSE, 0, 0);
         return;
     case ABOUT:
-        MessageBox(
-            w,
-            "Ural-1 for Windows\nNative emulator using dac-emulation\nSmolnikov, 1961  -  Figures "
-            "II.7 and II.8\nDanila's Archive of Computing\n\nPress F1 for operator instructions.",
-            "About Ural-1", MB_OK | MB_ICONINFORMATION);
+        MessageBox(w,
+                   "Ural-1 for Windows\nOperator console, 1957    No. 009\n\n"
+                   "Drawn from Smolnikov (1961), figures II.7 and II.8.\n"
+                   "Danila's Archive of Computing   |   dac-emulation\n"
+                   "Built with Open Watcom 2. See NOTICE.md for credits.\n\n"
+                   "Press F1 for operating instructions.",
+                   "About Ural-1", MB_OK | MB_ICONINFORMATION);
         break;
     case HELP:
+        if (GetSystemMetrics(SM_CYSCREEN) < 620) {
+            MessageBox(
+                w,
+                "RUN A PROGRAM\nShift+F5   Load the mounted tape\nF5  Run     F6  Stop     Ctrl+R  "
+                "Reset\nF7  Step    F8  One tact\nPrograms > Tutorials guides each step.\n\n"
+                "INSPECT THE MACHINE\nCtrl+D   Debugger     Ctrl+P   Printer\nHover for English "
+                "hints. Tab selects a key.\nSpace presses it. Use 1 and the arrows\nfor "
+                "inscriptions and 0 to fit the desk.\n\n"
+                "SAVE YOUR WORK\nCtrl+S   Save magnetic tape\nCtrl+O   Open punched tape\nStop "
+                "before saving a session from File.",
+                "Operating Ural-1", MB_OK);
+            break;
+        }
         MessageBox(w,
-                   "Ctrl+D  Debugger and trace. Save sessions from File while stopped.\n"
-                   "Programs > Software library runs examples. Tutorials guide each step.\n"
-                   "Shift+F5  Load the mounted punched tape. Division prints 320000000000.\n"
-                   "F5  Run     F6  Stop     F7  Step     F8  One tact     Ctrl+R  Reset\n"
-                   "Addition and Loop stop after loading. Press F5 or F7 to continue.\n\n"
-                   "Choose one digit per column (7 at top). The left bank enters a command,\n"
-                   "the right a number. The lower side key transfers, the upper releases.\n"
-                   "Try 221345 on the left, transfer, then F7. PC becomes 1345.\n"
-                   "Set the bottom right switches to inspect the drum. For the addition result\n"
-                   "turn on bits 12, 8 and 3. Hover for English descriptions.\n\n"
-                   "For recording choose File > New blank magnetic tape, Programs > Magnetic\n"
-                   "recording, then Shift+F5. Save with Ctrl+S. Reopen that tape, choose\n"
-                   "Magnetic playback, then Shift+F5. Open printer with Ctrl+P.\n\n"
-                   "Hover over lamps for register bits and octal values. *MT means unsaved.\n"
-                   "Tab and Space operate the desk. Use 0 to fit, 1 for actual size, +/- to\n"
-                   "zoom and arrows to scroll. Right clock knob starts/stops, left resets.\n"
-                   "After power off, switch on mains, then heat. Wait for bias, then anode.\n"
-                   "Restore power bypasses the warm-up.",
+                   "RUN A PROGRAM\n"
+                   "Shift+F5  Load tape     F5  Run     F6  Stop     F7  Step     F8  One tact\n"
+                   "Division prints 320000000000. Addition and Loop pause after loading.\n"
+                   "Programs > Tutorials guides each step. Software library includes Debug.\n\n"
+                   "INSPECT THE MACHINE\n"
+                   "Ctrl+D  Debugger     Ctrl+R  Reset     Ctrl+P  Printer\n"
+                   "Hover for register values and English hints. Tab and Space operate keys.\n"
+                   "0  Fit     1  Actual size     + / -  Zoom     Arrow keys  Scroll\n"
+                   "Enter one digit per column. Left is command, right is number.\n"
+                   "Lower side key transfers, upper releases. Try 221345, transfer, F7.\n"
+                   "After Addition, turn on inspection bits 12, 8 and 3 to see the sum.\n\n"
+                   "TAPES AND SESSIONS\n"
+                   "Ctrl+O  Open punched tape     Ctrl+S  Save magnetic tape (*MT unsaved)\n"
+                   "Choose File > New blank magnetic tape, then Magnetic recording.\n"
+                   "Load, save, reopen and run Magnetic playback. Save sessions while stopped.\n\n"
+                   "POWER AND CLOCK\n"
+                   "Switch on mains, then heat. Wait for bias before turning on the anode.\n"
+                   "Restore power bypasses the wait. Right clock knob starts or stops the\n"
+                   "stopwatch, then clears it. Left resets immediately.",
                    "Operating Ural-1", MB_OK);
         break;
     default:
@@ -408,6 +455,10 @@ static LRESULT CALLBACK window_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
     int id;
     DWORD now;
     switch (msg) {
+    case WM_GETMINMAXINFO:
+        ((MINMAXINFO *)lp)->ptMinTrackSize.x = 600;
+        ((MINMAXINFO *)lp)->ptMinTrackSize.y = 400;
+        return 0;
     case WM_ERASEBKGND:
         return 1;
     case WM_PAINT:

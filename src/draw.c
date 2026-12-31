@@ -4,7 +4,7 @@
 /* Coordinates are in units of 1/1800 of the full drawing width. */
 static HDC dc;
 static int scale, dx, dy;
-static HBRUSH lit, ink, paper;
+static HBRUSH lit, ink, paper, glass;
 static const ConsoleState *display_state;
 RECT hits[CONTROLS], lenses[LAMPS];
 static HPEN quiet, normal_pen;
@@ -18,7 +18,7 @@ static void hit(int id, int x, int y, int rx, int ry)
 static HBRUSH light(int id)
 {
     int b = display_state->lamp[id];
-    return !b ? paper : b < 40 ? shades[0] : b < 120 ? shades[1] : b < 210 ? shades[2] : lit;
+    return !b ? glass : b < 40 ? shades[0] : b < 120 ? shades[1] : b < 210 ? shades[2] : lit;
 }
 static int px(int n) { return (n * scale + WIDTH / 2) / WIDTH; }
 static int X(int n) { return dx + px(n); }
@@ -50,140 +50,56 @@ static void polygon(int x, int y, const int *p, int n)
     Polygon(dc, a, n);
 }
 
-/* Original single-stroke alphabet. Digit pairs are x,y on a 4 by 6 grid.
-   A space lifts the pen. Source legends are UTF-8 even on ANSI Windows. */
-static const char *letters[] = {
-    /* А Б В Г */ "062046 1434",
-    "40000636453403",
-    "060030414233033344453606",
-    "060040",
-    /* Д Е Ж З */ "0605152030354546 0545",
-    "40000646 0333",
-    "0046 4006 2026",
-    "0030414233233344453606",
-    /* И Й К Л */ "00064046",
-    "02064246 102130",
-    "0006 400346",
-    "0615204046",
-    /* М Н О П */ "0600234046",
-    "0006 4046 0343",
-    "011030414536160501",
-    "06004046",
-    /* Р С Т У */ "06003041423303",
-    "401001051646",
-    "0040 2026",
-    "0023 40241606",
-    /* Ф Х Ц Ч */ "021131424435150402 2026",
-    "0046 4006",
-    "00053530 354546",
-    "0003134340 4346",
-    /* Ш Щ Ъ Ы */ "00064640 2026",
-    "00054540 2025 4546",
-    "00101636453413",
-    "00061625241303 4046",
-    /* Ь Э Ю Я */ "000636453403",
-    "003041453606 1343",
-    "0006 0323 21304145362621",
-    "0623130201104046 1343"};
-static const char *glyph(unsigned c)
+/* Each caption uses the largest strike that fits both axes. Preserve the
+   requested tracking of the widely spaced headings at every scale. */
+typedef struct {
+    unsigned code;
+    BYTE tiny[5], narrow[7], wide[7];
+    const char *path;
+} Letter;
+#include "../build/lettering.h"
+static const Letter *letter(unsigned code)
 {
-    static const char *num[] = {
-        "011030414536160501",      "122026 0646", "01103041420646",
-        "003041423323 3344453606", "3036 300444", "4000033344453606",
-        "30100105163645443303",    "004016",      "133342413010011213041636454433",
-        "4333130201103041453616"};
-    if (c >= '0' && c <= '9')
-        return num[c - '0'];
-    if (c >= 0x410 && c <= 0x42f)
-        return letters[c - 0x410];
-    switch (c) {
-    case 0x3c6:
-        return letters[20];
-    case 0x3c9:
-        return "120516252336453442";
-    case 0x2116:
-        return "06002620 304142333130 3444";
-    case 'I':
-        return "0040 2026 0646";
-    case 'V':
-        return "002640";
-    case '+':
-        return "0343 2026";
-    case '-':
-        return "0343";
-    case '.':
-        return "2526";
-    case '/':
-        return "0640";
-    default:
-        return "";
-    }
+    unsigned i;
+    for (i = 0; i < sizeof alphabet / sizeof *alphabet; i++)
+        if (code == alphabet[i].code)
+            return alphabet + i;
+    return NULL;
 }
-/* Narrow engraved capitals for small sizes. Each hex digit is one
-   four-pixel scan line. Wide headings use the stroke outlines. */
-static const char *face(unsigned c)
+static void strike(const Letter *g, int left, int top, int width, int height)
 {
-    static const char *caps[] = {
-        "699f999", "f88e99e", "e99e99e", "f888888", "355559f", "f88e88f", "9996999", "e11611e",
-        "99bbdd9", "669bbd9", "99acaa9", "7555599", "9ff9999", "999f999", "6999996", "f999999",
-        "e99e888", "7888887", "7222222", "999711e", "26bb662", "9966699", "aaaaaf1", "9997111",
-        "999999f", "99999f1", "c446556", "99dddb9", "888e99e", "e11711e", "bddd99b", "7997599"};
-    static const char *digits[] = {"6999996", "2622227", "691124f", "e11611e", "1399f11",
-                                   "f88e11e", "688e996", "f112244", "6996996", "6997116"};
-    if (c >= 0x410 && c <= 0x42f)
-        return caps[c - 0x410];
-    if (c >= '0' && c <= '9')
-        return digits[c - '0'];
-    switch (c) {
-    case 'I':
-        return "7222227";
-    case 'V':
-        return "9999966";
-    case '+':
-        return "002f200";
-    case '-':
-        return "000f000";
-    case 0x3c6:
-        return "026bb62";
-    case 0x3c9:
-        return "00999f6";
-    case 0x2116:
-        return "8bdd999";
-    default:
-        return "0000000";
-    }
-}
-static void small_type(int x, int y, unsigned c, int narrow, int short_cap)
-{
-    const char *rows = face(c);
-    static const char *compact[] = {
-        "2557555", "7446556", "6556556", "7444444", "2333557", "7446447", "5552555", "6112116",
-        "5557755", "2055755", "5564655", "3333555", "5775555", "5557555", "2555552", "7555555",
-        "6556444", "3444443", "7222222", "5553116", "2277722", "5552555", "5555571", "5553111",
-        "5555557", "5555571", "6222333", "5555775", "4446556", "6113116", "5777755", "3553355"};
-    int j;
-    if (narrow && c >= 0x410 && c <= 0x42f)
-        rows = compact[c - 0x410];
-    for (j = 0; j < 7; j++) {
-        int yy = y + j;
-        int v = rows[j] > '9' ? rows[j] - 'a' + 10 : rows[j] - '0', i;
-        if (short_cap) {
-            if (j == 2 || j == 4)
-                continue;
-            yy -= (j > 2) + (j > 4);
-        }
-        /* In a four-pixel advance collapse the two interior columns. */
-        if (narrow && !(c >= 0x410 && c <= 0x42f))
-            v = ((v & 8) >> 1) | ((v & 6) ? 2 : 0) | (v & 1);
-        for (i = narrow; i < 4; i++) {
-            int b = 8 >> i;
-            if (v & b) {
-                MoveToEx(dc, x + i, yy, NULL);
-                while (i < 4 && (v & (8 >> i)))
+    const BYTE *rows = width == 5 ? g->wide : width == 4 ? g->narrow : g->tiny;
+    int row;
+    for (row = 0; row < height; row++) {
+        int i = 0;
+        int mask = rows[width == 3 && height == 7 ? (row * 4 + 3) / 6 : row];
+        while (i < width) {
+            if (mask & (1 << (width - 1 - i))) {
+                MoveToEx(dc, left + i, top + row, NULL);
+                do {
                     i++;
-                LineTo(dc, x + i, yy);
-            }
+                } while (i < width && (mask & (1 << (width - 1 - i))));
+                LineTo(dc, left + i, top + row);
+            } else
+                i++;
         }
+    }
+}
+static void stroke(const char *p, int left, int top, int width, int height)
+{
+    while (*p) {
+        POINT v[20];
+        int count = 0;
+        while (*p && *p != ' ') {
+            v[count].x = left + ((*p++ - '0') * (width - 1) + 3) / 6;
+            v[count++].y = top + ((*p++ - '0') * (height - 1) + 4) / 8;
+        }
+        /* GDI omits the last pixel of an open polyline. */
+        Polyline(dc, v, count);
+        MoveToEx(dc, v[count - 1].x, v[count - 1].y, NULL);
+        LineTo(dc, v[count - 1].x + 1, v[count - 1].y);
+        if (*p)
+            p++;
     }
 }
 static unsigned readchar(const char **s)
@@ -198,70 +114,47 @@ static unsigned readchar(const char **s)
     *s = (const char *)p;
     return c;
 }
+#ifndef CHECK_LABEL
+#define CHECK_LABEL(x, y, w, h, s) ((void)0)
+#endif
 static void label(int x, int y, int h, int pitch, const char *s)
 {
-    int n = 0, i, w, ht, step;
     const char *q = s;
+    int n = 0, i, ht = px(h), step = px(pitch), width, height, left, top, vector;
     while (*q) {
         readchar(&q);
         n++;
     }
     if (!n)
         return;
-    ht = max(4, px(h));
-    step = px(pitch);
-    if (scale < 860 && n > 3 && step < 4)
+    if (step < 4 && n > 2 && !(n == 3 && scale >= 850))
         return;
-    if (scale < 860 && n <= 3 && ht <= 5 && strspn(s, "0123456789") == strlen(s) && *s >= '0' &&
-        *s <= '9') {
-        static const char *tiny[] = {"75557", "26227", "71247", "71217", "55711",
-                                     "74717", "64757", "71122", "75757", "75717"};
-        for (i = 0; i < n; i++) {
-            int row, j;
-            for (row = 0; row < 5; row++)
-                for (j = 0; j < 3; j++)
-                    if ((tiny[s[i] - '0'][row] - '0') & (4 >> j)) {
-                        int a = X(x) - 2 * n + 1 + 4 * i + j;
-                        MoveToEx(dc, a, Y(y) + row, NULL);
-                        LineTo(dc, a + 1, Y(y) + row);
-                    }
-        }
-        return;
+    if (n >= 8 && pitch <= 9)
+        step = pitch * scale / WIDTH;
+
+    step = max(step, 4);
+    vector = ht >= 10 && step >= 7;
+    if (vector) {
+        height = ht;
+        width = min((ht * 3 + 2) / 4, step - max(2, px(2)));
+    } else {
+        width = ht < 6 || step == 4 ? 3 : step == 5 ? 4 : 5;
+        height = ht < 6 ? 5 : 7;
     }
-    if (n == 1)
-        step = max(5, step);
-    if (scale >= 860 && scale < 1230 && pitch <= 8)
-        step = 4;
-    w = min(max(3, (ht * 2 + 1) / 3), max(3, step - 2));
-    if (n == 1)
-        w = max(3, ht * 2 / 3);
+    left = X(x) - ((n - 1) * step + width) / 2;
+    top = Y(y) + (ht - height) / 2;
+    CHECK_LABEL(left, top, (n - 1) * step + width, height, s);
     for (i = 0; i < n; i++) {
-        unsigned c = readchar(&s);
-        const char *p = glyph(c);
-        int mid = X(x) + ((2 * i - n + 1) * pitch * scale) / (2 * WIDTH);
-        int left = mid - w / 2;
-        if (scale < 860 && ht <= 6) {
-            small_type(mid - 2, Y(y), c, 1, 1);
+        const Letter *g = letter(readchar(&s));
+        if (!g)
             continue;
-        }
-        if (scale >= 860 && (ht <= 7 || (ht <= 9 && w < 5))) {
-            int advance = max(4, step);
-            int start = X(x) - (n * advance) / 2 + (advance == 5 ? 1 : 0);
-            small_type(start + i * advance, Y(y) + (ht - 6) / 2, c, advance < 5, 0);
-            continue;
-        }
-        while (*p) {
-            POINT v[20];
-            int a = 0;
-            while (*p && *p != ' ') {
-                v[a].x = left + ((*p++ - '0') * w + 2) / 4;
-                v[a++].y = Y(y) + ((*p++ - '0') * ht + 3) / 6;
-            }
-            if (a > 1)
-                Polyline(dc, v, a);
-            if (*p)
-                p++;
-        }
+        if (vector) {
+            int w = width;
+            if (width % 2 == 0 && width > 4 && strchr("IT1+", (int)g->code) && g->code < 128)
+                w--;
+            stroke(g->path, left + i * step, top, w, height);
+        } else
+            strike(g, left + i * step, top, width, height);
     }
 }
 static void text(int x, int y, const char *s) { label(x, y, 12, 9, s); }
@@ -292,14 +185,18 @@ static void clock_face(int x, int y)
     for (i = -1; i <= 1; i += 2) {
         ring(x + 57 * i, y + 27, 13);
         ring(x + 57 * i, y + 27, 7);
+        if (scale >= 1300)
+            line(x + 57 * i - 4, y + 31, x + 57 * i + 4, y + 23);
     }
     ring(x, y, 57);
-    ring(x, y, 53);
+    if (scale >= 1300)
+        ring(x, y, 53);
     ring(x, y, 49);
     for (i = 0; i < 60; i++) {
-        spoke(x, y, i, 48, i % 5 ? 46 : 42);
-        if (i % 5 == 0 && i != 30)
-            number(x + sx(i, 39), y + sy(i, 39) - 5, i ? i / 5 : 12);
+        if (scale >= 1200 || i % 5 == 0)
+            spoke(x, y, i, 48, i % 5 ? 45 : 41);
+        if (i % 5 == 0 && i != 30 && (scale >= 980 || i % 15 == 0))
+            number(x + sx(i, 36), y + sy(i, 36) - 5, i ? i / 5 : 12);
     }
     ring(x, y + 27, 14);
     if (scale >= WIDTH)
@@ -312,8 +209,8 @@ static void clock_face(int x, int y)
     hit(WATCH_RESET, x - 57, y + 27, 15, 15);
     for (i = 0; i < 2; i++) {
         int pos = i ? display_state->minute : display_state->hour * 5 + display_state->minute / 12;
-        int len = i ? 40 : 28;
-        int half = i ? 2 : 4;
+        int len = i ? 38 : 25;
+        int half = i ? 2 : 5;
         int hand[8];
         hand[0] = sx(pos, -7);
         hand[1] = sy(pos, -7);
@@ -336,6 +233,15 @@ static void socket_outline(int x, int y)
     static const int nut[] = {-16, 0, -8, -14, 8, -14, 16, 0, 8, 14, -8, 14};
     polygon(x, y, nut, 6);
 }
+static void lens_face(int x, int y, int id)
+{
+    disk(x, y, 11, light(id));
+    if (scale >= 900) {
+        HGDIOBJ old = SelectObject(dc, GetStockObject(NULL_PEN));
+        disk(x - 4, y - 4, 2, paper);
+        SelectObject(dc, old);
+    }
+}
 static void lamp(int x, int y, int id)
 {
     SetRect(lenses + id, X(x - 15), Y(y - 14), X(x + 15) + 1, Y(y + 14) + 1);
@@ -344,7 +250,7 @@ static void lamp(int x, int y, int id)
         ring(x, y, 13);
     lamps[id].x = x;
     lamps[id].y = y;
-    disk(x, y, 11, light(id));
+    lens_face(x, y, id);
 }
 static void bank(int x, int y, int id, int count)
 {
@@ -387,11 +293,11 @@ static void panel(void)
     ring(1681, 74, 8);
     box(132, 38, 1536, 468, 32);
     box(140, 46, 1520, 452, 26);
-    label(900, 54, 17, 120, "СУММАТОР");
+    label(900, 54, 17, 131, "СУММАТОР");
     bank(1605, 91, SUM, 37);
-    label(900, 130, 16, 39, "РЕГИСТР АРИФМЕТИЧЕСКОГО УСТРОЙСТВА");
+    label(875, 130, 16, 40, "РЕГИСТР АРИФМЕТИЧЕСКОГО УСТРОЙСТВА");
     bank(1605, 168, REG, 36);
-    label(900, 207, 16, 36, "КОНТРОЛЬНЫЙ РЕГИСТР");
+    label(900, 205, 16, 36, "КОНТРОЛЬНЫЙ РЕГИСТР");
     bank(1605, 245, CONTROL, 36);
     label(268, 291, 15, 11, "НОМЕР ОПЕРАЦИИ");
     bank(349, 330, OP, 5);
@@ -410,60 +316,107 @@ static void panel(void)
     for (i = 0; i < 16; i++) {
         lamp(pos[i], 414, MODES + i);
         for (j = 0; j < 3 && names[i][j]; j++)
-            label(pos[i], 435 + 18 * j, 12, 8, names[i][j]);
+            label(pos[i], 435 + 18 * j, 12,
+                  (i >= 4 && i <= 7) || i == 15 || strlen(names[i][j]) > 18 ? 8 : 9, names[i][j]);
     }
 }
 static void toggle(int x, int y, int id)
 {
     int d = display_state->key[id] ? -1 : 1;
-    int tip = display_state->pressed == id ? 7 : 15;
+    int tip = display_state->pressed == id ? 8 : 18;
+    int lever[] = {-3, 0, -5, 0, 5, 0, 3, 0};
+    hit(id, x, y, 16, 19);
     SelectObject(dc, display_state->disabled[id] ? quiet : normal_pen);
-    hit(id, x, y, 16, 18);
     socket_outline(x, y);
-    ring(x, y, 13);
-    line(x - 3, y, x - 5, y + tip * d);
-    line(x + 3, y, x + 5, y + tip * d);
+    if (scale >= 900)
+        ring(x, y, 13);
+    lever[3] = lever[5] = tip * d;
+    SelectObject(dc, display_state->key[id] ? ink : paper);
+    polygon(x, y, lever, 4);
+    SelectObject(dc, paper);
     disk(x, y + tip * d, 4, display_state->key[id] ? ink : paper);
-    ring(x, y, 4);
+    ring(x, y, 5);
+    if (scale >= 1500)
+        disk(x, y, 2, ink);
     SelectObject(dc, normal_pen);
 }
 static void button(int x, int y, int id)
 {
     int pushed = display_state->pressed == id;
-    hit(id, x, y, 20, 20);
+    int latch = display_state->key[id] && id >= DRUM_LOCK;
+    int radius = id >= POWER && id < DRUM_LOCK ? 21 : 17;
+    hit(id, x, y, radius + 2, radius + 2);
     SelectObject(dc, display_state->disabled[id] ? quiet : normal_pen);
-    disk(x, y, 17, pushed ? ink : paper);
-    disk(x, y + (pushed ? 2 : -1), pushed ? 11 : 13,
-         display_state->key[id] && id >= DRUM_LOCK ? lit : paper);
-    if (pushed)
-        ring(x, y + 2, 8);
+    disk(x, y, radius, pushed ? ink : paper);
+    if (!pushed && scale >= 1250)
+        ring(x, y, radius - 3);
+    disk(x, y + (pushed ? 2 : -1), pushed ? 10 : 12, latch ? lit : paper);
+    if (pushed || latch)
+        line(x - 6, y + 6, x + 6, y + 6);
     SelectObject(dc, normal_pen);
+}
+/* M330. The needle and the tick marks use the same angular interpolation.
+   A full sweep spans ten minute divisions of the clock. */
+static void gauge_point(int v, int radius, int *x, int *y)
+{
+    int pos = v / 30 - 5, rem = v % 30;
+    *x = 185 + (sx(pos, radius) * (30 - rem) + sx(pos + 1, radius) * rem) / 30;
+    *y = 250 + (sy(pos, radius) * (30 - rem) + sy(pos + 1, radius) * rem) / 30;
+}
+static void screw(int x, int y, int r)
+{
+    ring(x, y, r);
+    if (scale >= 900)
+        line(x - r + 1, y + r - 1, x + r - 1, y - r + 1);
 }
 static void meter(void)
 {
-    int i;
+    int i, tx, ty;
     box(101, 107, 169, 138, 10);
     for (i = 0; i < 4; i++)
-        ring(112 + 146 * (i % 2), 118 + 116 * (i / 2), 4);
-    box(116, 129, 139, 63, 8);
-    for (i = -5; i <= 5; i++) {
-        spoke(185, 252, i, 109, i % 5 ? 115 : 119);
-        if (i < 5)
-            line(185 + sx(i, 109), 252 + sy(i, 109), 185 + sx(i + 1, 109), 252 + sy(i + 1, 109));
+        screw(112 + 146 * (i % 2), 118 + 116 * (i / 2), 4);
+    /* Curved top and cut-out around the pivot. */
+    for (i = 0; i <= 300; i += 10) {
+        int x, y;
+        gauge_point(i, 112, &x, &y);
+        if (i)
+            line(tx, ty, x, y);
+        tx = x;
+        ty = y;
+        if (scale >= 1300 || i % 50 == 0) {
+            int u, v;
+            gauge_point(i, i % 50 ? 116 : 120, &u, &v);
+            line(x, y, u, v);
+        }
     }
-    text(132, 165, "0");
-    text(236, 165, "300");
-    if (scale > 1450)
-        label(185, 148, 9, 7, "150");
-    label(185, 163, 14, 10, "V");
-    {
-        int v = display_state->volts, pos = v / 30 - 5, rem = v % 30;
-        int tx = (sx(pos, 108) * (30 - rem) + sx(pos + 1, 108) * rem) / 30;
-        int ty = (sy(pos, 108) * (30 - rem) + sy(pos + 1, 108) * rem) / 30;
-        line(185 + tx * 62 / (-ty), 190, 185 + tx, 252 + ty);
+    for (i = -5; i < 5; i++)
+        line(185 + sx(i, 136), 250 + sy(i, 136), 185 + sx(i + 1, 136), 250 + sy(i + 1, 136));
+    line(117, 133, 117, 192);
+    line(253, 133, 253, 192);
+    line(117, 192, 148, 192);
+    line(222, 192, 253, 192);
+    for (i = -4; i < 4; i++)
+        line(185 + sx(i, 90), 266 + sy(i, 81), 185 + sx(i + 1, 90), 266 + sy(i + 1, 81));
+    for (i = 0; i <= 300; i += 50) {
+        int x, y;
+        if (scale < 1450 && i % 150)
+            continue;
+        if (scale < 780 && i == 150)
+            continue;
+        gauge_point(i, 126, &x, &y);
+        label(i == 0 ? 124 : 185 + (x - 185) * 92 / 100, y - 5, 9, scale < 1450 ? 8 : 6,
+              i == 0     ? "0"
+              : i == 50  ? "50"
+              : i == 100 ? "100"
+              : i == 150 ? "150"
+              : i == 200 ? "200"
+              : i == 250 ? "250"
+                         : "300");
     }
-    ring(185, 213, 8);
-    line(180, 218, 190, 208);
+    label(185, 154, 14, 11, "V");
+    gauge_point(display_state->volts, 111, &tx, &ty);
+    line(185 + (tx - 185) * 65 / (250 - ty), 185, tx, ty);
+    screw(185, 213, 8);
     label(185, 249, 11, 8, "КОНТРОЛЬ НАПРЯЖЕНИЙ");
 }
 static void supply(void)
@@ -476,24 +429,28 @@ static void supply(void)
         hit(DIAL1 + i, x, 310, 36, 36);
         ring(x, 310, 28);
         ring(x, 310, 21);
+        if (scale >= 1200)
+            for (j = 0; j < 60; j += 5)
+                spoke(x, 310, j, 18, 21);
         ring(x, 310, 8);
         for (j = 0; j < 12; j++) {
             int k = 5 * j + 2;
             spoke(x, 310, k, 29, 35);
-            number(x + sx(k, 46), 304 + sy(k, 42), j + 1);
+            if (scale >= 700 || j % 3 == 0)
+                number(x + sx(k, 46), 304 + sy(k, 42), j + 1);
         }
         j = display_state->selector[i] * 5 + 2;
-        spoke(x, 310, j, -17, 27);
-        disk(x + sx(j, 17), 310 + sy(j, 17), 4, ink);
+        spoke(x, 310, j, 7, 28);
+        disk(x + sx(j, 16), 310 + sy(j, 16), 5, ink);
     }
     for (i = 0; i < 3; i++) {
-        int x = 87 + 93 * i;
+        int x = 94 + 86 * i;
         disk(x, 364, 5, display_state->key[POWER + i * 2] ? lit : paper);
-        label(x, 374, 12, 8, "ВКЛЮЧЕНО");
+        label(x, 374, 12, 9, "ВКЛЮЧЕНО");
         button(x, 406, POWER + i * 2);
         label(x, 429, 11, 7, s[i]);
         button(x, 463, POWER + i * 2 + 1);
-        text(x, 487, "ВЫКЛЮЧЕНО");
+        label(x, 487, 12, 8, "ВЫКЛЮЧЕНО");
     }
 }
 /* The script and monogram share DAC's 1640 x 720 plate coordinate system.
@@ -508,11 +465,11 @@ static void engraving(const short path[][2], int count, const int sizes[], int p
     int i;
     for (i = 0; i < count; i++) {
         if (path == script) {
-            points[i].x = X(910) + (path[i][0] - 820) * px(130) / 933;
-            points[i].y = Y(122) + (path[i][1] - 300) * px(26) / 312;
+            points[i].x = X(910) + (path[i][0] - 820) * px(104) / 933;
+            points[i].y = Y(118) + (path[i][1] - 300) * px(25) / 312;
         } else {
             points[i].x = X(910) + (path[i][0] - 820) * px(40) / 270;
-            points[i].y = Y(150) + (path[i][1] - 587) * px(16) / 124;
+            points[i].y = Y(144) + (path[i][1] - 587) * px(16) / 124;
         }
     }
     PolyPolygon(dc, points, sizes, parts);
@@ -523,46 +480,51 @@ static void plate(void)
 {
     static const int star[] = {0, -6, 2, -2, 7, -2, 3, 1, 4, 6, 0, 3, -4, 6, -3, 1, -7, -2, -2, -2};
     int i;
-    box(775, 69, 270, 99, 7);
+    box(787, 68, 246, 94, 7);
     for (i = 0; i < 4; i++)
-        ring(783 + 254 * (i % 2), 77 + 83 * (i / 2), 3);
-    text(867, 75, "СССР");
-    polygon(910, 82, star, 10);
-    text(963, 75, "МП И СА");
-    label(910, 90, 10, 8, "УНИВЕРСАЛЬНАЯ АВТОМАТИЧЕСКАЯ");
-    label(910, 105, 10, 8, "ЦИФРОВАЯ ВЫЧИСЛИТЕЛЬНАЯ МАШИНА");
+        screw(794 + 232 * (i % 2), 75 + 80 * (i / 2), 3);
+    text(869, 73, "СССР");
+    polygon(910, 78, star, 10);
+    text(957, 73, "МП И СА");
+    label(910, 88, 10, 8, "УНИВЕРСАЛЬНАЯ АВТОМАТИЧЕСКАЯ");
+    label(910, 101, 10, 7, "ЦИФРОВАЯ ВЫЧИСЛИТЕЛЬНАЯ МАШИНА");
     for (i = 0; i < 3; i++) {
-        line(792 + 5 * i, 126 + 7 * i, 826, 126 + 7 * i);
-        line(995, 126 + 7 * i, 1028 - 5 * i, 126 + 7 * i);
+        line(812 + 5 * i, 133 - 6 * i, 847, 133 - 6 * i);
+        line(970, 133 - 6 * i, 1005 + 5 * i, 133 - 6 * i);
     }
     engraving(script, LENGTH(script), script_sizes, LENGTH(script_sizes));
 
-    box(801, 146, 52, 17, 1);
-    box(967, 146, 52, 17, 1);
-    text(827, 149, "1957");
+    box(806, 141, 46, 17, 1);
+    box(967, 141, 49, 17, 1);
+    text(829, 143, "1957");
     if (scale >= 1550)
         engraving(monogram, LENGTH(monogram), monogram_sizes, LENGTH(monogram_sizes));
     else
-        text(910, 151, "САМ");
-    text(993, 149, "№ 009");
+        text(910, 144, "САМ");
+    text(992, 143, "№ 009");
 }
 static void keyboard(void)
 {
     int i, j;
-    box(561, 181, 698, 180, 10);
+    box(565, 181, 690, 174, 10);
     for (i = 0; i < 18; i++) {
         int x = 612 + 31 * i + 6 * (i / 3) + (i >= 6 ? 39 : 0);
         for (j = 0; j < 8; j++) {
-            int y = 197 + 21 * j;
+            int y = 197 + 20 * j;
             int key = DIGIT + 8 * i + 7 - j;
-            hit(key, x, y, 14, 10);
+            hit(key, x, y, 14, 9);
             SelectObject(dc, display_state->disabled[key] ? quiet : normal_pen);
             if (display_state->pressed == key)
                 y++;
-            disk(x, y, display_state->pressed == key ? 8 : 9,
+            disk(x, y,
+                 display_state->pressed == key ? 7
+                 : scale < 1350                ? 8
+                                               : 9,
                  display_state->key[key] ? lit : paper);
             if (display_state->key[key] || display_state->pressed == key)
                 line(x - 5, y + 7, x + 5, y + 7);
+            if (scale >= 2000 && !display_state->key[key] && display_state->pressed != key)
+                ring(x, y - 1, 7);
             number(x, y - 5, 7 - j);
             SelectObject(dc, normal_pen);
         }
@@ -602,15 +564,15 @@ static void transport(void)
                                  {"СБРОСА", NULL}};
     int i;
     label(425, 227, 15, 11, "МАГНИТНЫЙ БАРАБАН");
-    caption(383, 254, "БЛОКИРОВКА", "ЗАПИСИ");
-    text(478, 270, "СТИРАНИЕ");
+    caption(378, 254, "БЛОКИРОВКА", "ЗАПИСИ");
+    text(479, 270, "СТИРАНИЕ");
     toggle(390, 304, DRUM_LOCK);
     button(474, 304, ERASE_LEFT);
     label(398, 372, 14, 10, "МАГНИТНАЯ ЛЕНТА");
     label(553, 374, 14, 10, "ПЕРФОЛЕНТА");
     caption(349, 392, "ОСТАНОВКА", "ПРИ ОБРА-");
     text(349, 424, "ЩЕНИИ");
-    label(448, 400, 12, 8, "БЛОКИРОВКА");
+    label(448, 400, 12, 9, "БЛОКИРОВКА");
     text(448, 416, "ЗАПИСИ");
     caption(540, 392, "ОСТАНОВКА", "ПРИ ОБРА-");
     text(540, 424, "ЩЕНИИ");
@@ -619,12 +581,12 @@ static void transport(void)
     toggle(540, 453, TAPE_STOP);
     label(1254, 374, 12, 8, "БЛОКИРОВКА");
     for (i = 0; i < 8; i++) {
-        label(x[i], i == 7 ? 390 : 404, 12, 8, a[i][0]);
+        label(x[i], i == 7 ? 390 : 404, 12, i == 4 || i == 6 ? 8 : 9, a[i][0]);
         if (i == 7) {
             label(x[i], 406, 11, 8, "РЕГИСТРА");
             label(x[i], 422, 11, 8, "КОМАНД");
         } else
-            label(x[i], 420, 12, 8, a[i][1]);
+            label(x[i], 420, 12, i == 6 ? 8 : 9, a[i][1]);
         if (i < 6)
             button(x[i], 453, INITIAL + i);
         else
@@ -682,11 +644,15 @@ static void desk(void)
         box(41 + 148 * i, 515, 74, 9, 1);
         ring(78 + 148 * i, 534, 3);
     }
-    for (i = 0; i < 4; i++) {
-        int x = 40 + 573 * i;
-        ring(x, 75, 5);
-        line(x - 4, 79, x + 4, 71);
+    for (i = 0; i < 4; i++)
+        screw(36 + 576 * i, 75, 5);
+    for (i = 0; i < 2; i++) {
+        int x = 883 + i * 34;
+        line(x, 516, x, 545);
+        screw(x + (i ? 10 : -10), 534, 4);
     }
+    for (i = 0; i < 11; i++)
+        ring(151 + 148 * i, 524, 3);
     ring(493, 91, 16);
     ring(1375, 91, 16);
     supply();
@@ -702,13 +668,14 @@ static void render(HDC target, int width, int left, int top, const ConsoleState 
     HPEN pen;
     int low;
     dc = target;
-    low = GetDeviceCaps(dc, BITSPIXEL) * GetDeviceCaps(dc, PLANES) < 8;
+    low = GetDeviceCaps(dc, BITSPIXEL) * GetDeviceCaps(dc, PLANES) <= 8;
     scale = width;
     dx = left;
     dy = top;
     display_state = s;
     paper = CreateSolidBrush(low ? RGB(255, 255, 255) : RGB(252, 249, 235));
-    ink = CreateSolidBrush(RGB(23, 26, 25));
+    ink = CreateSolidBrush(low ? RGB(0, 0, 0) : RGB(23, 26, 25));
+    glass = CreateSolidBrush(low ? RGB(255, 255, 255) : RGB(240, 237, 221));
     lit = CreateSolidBrush(low ? RGB(255, 255, 0) : RGB(246, 164, 50));
     shades[0] = CreateSolidBrush(low ? RGB(192, 192, 192) : RGB(251, 222, 168));
     shades[1] = CreateSolidBrush(low ? RGB(128, 128, 0) : RGB(251, 199, 112));
@@ -722,7 +689,7 @@ static void render(HDC target, int width, int left, int top, const ConsoleState 
         int i;
         for (i = 0; i < LAMPS; i++)
             if (prev->lamp[i] != s->lamp[i])
-                disk(lamps[i].x, lamps[i].y, 11, light(i));
+                lens_face(lamps[i].x, lamps[i].y, i);
         if (prev->hour != s->hour || prev->minute != s->minute || prev->second != s->second ||
             prev->watch != s->watch)
             clock_face(888, 401);
@@ -743,6 +710,7 @@ static void render(HDC target, int width, int left, int top, const ConsoleState 
     DeleteObject(paper);
     DeleteObject(ink);
     DeleteObject(lit);
+    DeleteObject(glass);
     DeleteObject(shades[0]);
     DeleteObject(shades[1]);
     DeleteObject(shades[2]);

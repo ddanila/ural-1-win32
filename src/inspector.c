@@ -53,13 +53,13 @@ static void arrange(void)
     GetClientRect(win, &r);
     w = r.right;
     h = r.bottom;
-    y = expanded ? 141 : 72;
-    place(regbox, 10, 6, w - 20, y - 8);
+    y = expanded ? 151 : 76;
+    place(regbox, 12, 7, w - 24, y - 9);
     for (i = DRUM; i <= DETAIL; i++)
         place(W(i), 8 + (i - DRUM) * 108, y, 104, 25);
-    place(header, 10, y + 31, w - 20, 18);
+    place(header, 11, y + 30, w - 22, 18);
     place(W(GRID), 8, y + 50, w - 16, h - y - 151);
-    place(footer, 10, h - 97, w - 20, 21);
+    place(footer, 11, h - 96, w - 22, 20);
     for (i = ADDR; i < END_ID; i++)
         ShowWindow(W(i), SW_HIDE);
     x = 8;
@@ -252,10 +252,11 @@ static void update_view(void)
         sprintf(s + strlen(s), "\r\n%s  %s", operations[op], descriptions[op]);
     }
     set_label(regbox, s);
-    set_label(header, tab == DRUM ? "Marks Address   Octal     Decode          Full word"
-                      : tab == TRACE
-                          ? "     No. PC   Word   Instruction  Tacts  S R F Flags -> S R F Flags"
-                          : " Enabled   Type       Address (octal)");
+    set_label(header,
+              tab == DRUM ? "Flags Address   Octal     Instruction     Full word"
+              : tab == TRACE
+                  ? "     No. PC   Word   Instruction  Tacts S             R            F   Flags"
+                  : " Enabled   Type       Address (octal)");
     if (tab == DRUM)
         strcpy(s, "> PC   B Execute   W Write   * Changed    Octal address or range");
     else if (tab == TRACE)
@@ -462,6 +463,13 @@ static LRESULT CALLBACK inspect_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         ((MINMAXINFO *)lp)->ptMinTrackSize.x = 635;
         ((MINMAXINFO *)lp)->ptMinTrackSize.y = 390;
         return 0;
+    case WM_CTLCOLORSTATIC:
+        if ((HWND)lp == header) {
+            SetTextColor((HDC)wp, GetSysColor(COLOR_HIGHLIGHTTEXT));
+            SetBkColor((HDC)wp, GetSysColor(COLOR_HIGHLIGHT));
+            return (LRESULT)GetSysColorBrush(COLOR_HIGHLIGHT);
+        }
+        break;
     case WM_MEASUREITEM:
         ((MEASUREITEMSTRUCT *)lp)->itemHeight = 18;
         return 1;

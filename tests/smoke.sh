@@ -14,7 +14,7 @@ if [[ $# == 0 ]]; then
     '
     grep -Fx "32 cycles, 0 outstanding, 0 errors" build/resources.txt
     python3 tests/fixtures.py
-    for res in 1024x768 1920x1080; do
+    for res in 640x480 800x600 1024x768 1280x960 1920x1080; do
         timeout 100 xvfb-run -a -s "-screen 0 ${res}x24" bash "$0" "$res"
     done
     exit
@@ -30,6 +30,10 @@ shot() {
 }
 xdotool mousemove 0 0
 shot ready
+xdotool key 67
+shot help
+xdotool key Escape
+sleep .2
 xdotool key 1 plus plus
 shot zoom
 xdotool key Right Right Down Down
@@ -40,22 +44,30 @@ xdotool key alt+h a
 shot about
 xdotool key Escape
 sleep .3
-# Restore, drag the lower right corner and maximize again.
-xdotool mousemove 250 15 click --repeat 2 --delay 80 1
-shot restored
-xdotool mousemove 1022 722 mousedown 1
-for n in {1..10}; do xdotool mousemove $((1022-n*28)) $((722-n*20)); sleep .05; done
-xdotool mouseup 1 mousemove 0 0
-shot resized
-xdotool mousemove 250 15 click --repeat 2 --delay 80 1 mousemove 0 0
-shot maximize
+width=${res%x*}
+if ((width >= 1024)); then
+    # Restore, drag the lower right corner and maximize again.
+    xdotool mousemove 250 15 click --repeat 2 --delay 80 1
+    shot restored
+    xdotool mousemove 1022 722 mousedown 1
+    for n in {1..10}; do xdotool mousemove $((1022-n*28)) $((722-n*20)); sleep .05; done
+    xdotool mouseup 1 mousemove 0 0
+    shot resized
+    xdotool mousemove 250 15 click --repeat 2 --delay 80 1 mousemove 0 0
+    shot maximize
+else
+    # On a compact desktop the restored window extends past the screen.
+    xdotool mousemove 250 15 click --repeat 2 --delay 80 1
+    sleep .3
+    xdotool mousemove 250 15 click --repeat 2 --delay 80 1 mousemove 0 0
+    shot maximize
+fi
 xdotool key alt+m f alt+m i
 timeout 15 xdotool search --onlyvisible --sync --name '^Printer - 2 lines' >/dev/null
 shot division
-width=${res%x*}
 xdotool mousemove $((width-200)) 68 click 1 key alt+F4
 sleep .3
-xdotool mousemove 28 130 click 1 mousemove 0 0 key alt+p 2 alt+m i
+xdotool key alt+p 2 alt+m i
 sleep .7
 # F7 on the test X server.
 xdotool key --delay 100 73 73 73 73 73

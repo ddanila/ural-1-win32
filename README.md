@@ -11,6 +11,8 @@ The machine halts at octal address `0016` after 19.820 seconds of machine time.
 
 [![Console in Wine at 1024 × 768](docs/console.png)](docs/desk.png)
 
+[Inspect the lettering, instruments, running lamps and Windows 95 views](docs/gallery.md)
+
 ## Operate the console
 
 Hover over a register lamp to see its bit number, current bit and octal
@@ -25,7 +27,10 @@ Dragging off a button before releasing cancels the press. F1 opens the
 operating instructions.
 
 At 1024 × 768 both plates fit together. Use **1** and the arrow keys to
-read the finest inscriptions. **0** returns to the overview.
+read the finest inscriptions. Zoom keeps the focused key or the center
+of the current view in sight. **0** returns to the overview. At 640 × 480
+some inscriptions only appear when zoomed in. F1 uses a shorter guide on
+small screens.
 
 | Key | Action |
 | --- | --- |
@@ -220,7 +225,7 @@ including the downloaded tools and test prefix.
 `make check` needs a C11 compiler, GNU objdump, Bash, Wine32, Xvfb, xauth, xdotool,
 ImageMagick (import) and Python Pillow. It uses a dedicated Wine prefix,
 compares core traces, tests operator actions and GDI resources, checks the PE imports and exercises the application
-on two virtual desktops. Screenshots go in `build/`.
+at 640 × 480, 800 × 600, 1024 × 768, 1280 × 960 and 1920 × 1080. Screenshots go in `build/`.
 
 ## Credits
 

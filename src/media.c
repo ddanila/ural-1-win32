@@ -306,8 +306,8 @@ static void drive_label(int mag)
         const char *state = mag ? (drive->writable ? "Writable" : "Protected") : "Read only";
         if (!*path)
             path = "Untitled";
-        sprintf(line, "%u zones   |   %s%s   |   %s", drive->count, state,
-                mag && run.changed ? " * Unsaved" : "", path);
+        sprintf(line, "%u zone%s   |   %s%s   |   %s", drive->count, drive->count == 1 ? "" : "s",
+                state, mag && run.changed ? " * Unsaved" : "", path);
     }
     if (strcmp(line, previous[mag])) {
         SetWindowText(info[mag], line);
@@ -340,17 +340,17 @@ void drives_view(int open)
                               20, 60, 534, 310, desk_window, NULL, wc.hInstance, NULL);
         if (!drives)
             return;
-        part("BUTTON", "Punched tape", BS_GROUPBOX, 10, 7, 506, 86, 0);
-        part("BUTTON", "Magnetic tape", BS_GROUPBOX, 10, 101, 506, 120, 0);
+        part("BUTTON", "Punched tape  (.upt)", BS_GROUPBOX, 10, 7, 506, 86, 0);
+        part("BUTTON", "Magnetic tape  (.umt)", BS_GROUPBOX, 10, 101, 506, 120, 0);
         info[0] = part("STATIC", "", SS_NOPREFIX | SS_PATHELLIPSIS, 22, 28, 482, 18, 0);
         info[1] = part("STATIC", "", SS_NOPREFIX | SS_PATHELLIPSIS, 22, 122, 482, 18, 0);
         for (i = 0; i < 10; i++) {
             int y = i < 3 ? 53 : i < 7 ? 147 : 181, col = i < 3 ? i : i < 7 ? i - 3 : i - 7;
             buttons[i] =
                 part("BUTTON", names[i], WS_TABSTOP | (i == 6 ? BS_CHECKBOX : BS_PUSHBUTTON),
-                     22 + col * 122, y, 116, 26, ids[i]);
+                     22 + col * 122, y, 114, 28, ids[i]);
         }
-        info[2] = part("STATIC", "", SS_LEFT | SS_NOPREFIX, 13, 233, 502, 40, 0);
+        info[2] = part("STATIC", "", SS_LEFT | SS_NOPREFIX, 22, 234, 482, 40, 0);
     }
     if (!drives || (!open && !IsWindowVisible(drives)))
         return;
@@ -367,7 +367,7 @@ void drives_view(int open)
     }
     if (m->device)
         sprintf(text,
-                "%s   |   %s zone %04o   |   %u / %u\r\nFinish the transfer or reset before "
+                "%s   |   %s zone %04o   |   %u / %u halves\r\nFinish the transfer or reset before "
                 "changing tapes.",
                 m->device == URAL1_PUNCH  ? "Punched input"
                 : m->device == URAL1_PLAY ? "Playback"

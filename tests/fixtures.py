@@ -33,7 +33,30 @@ assert count(frame("running"), (251, 222, 168)) > 0
 halt = frame("halt")
 assert lit(halt, 774, 414) and not lit(halt, 369, 414)
 assert count(halt, amber) > count(ready, amber)
-print("Seven fixed-clock console states passed")
+warm = frame("warm")
+assert warm.tobytes() not in (off.tobytes(), ready.tobytes())
+assert frame("controls").tobytes() != ready.tobytes()
+dials = [frame(f"dial{i}") for i in range(12)]
+for box in [(35, 348, 148, 424), (35, 430, 98, 486), (105, 430, 168, 486)]:
+    assert len({dial.crop(box).tobytes() for dial in dials}) == 12, box
+levels = frame("levels")
+palette = [(240, 237, 221), (251, 222, 168), (251, 199, 112), (250, 179, 73), amber]
+for i, color in enumerate(palette):
+    x = 1605 - 35 * i - 13 * (i // 3)
+    assert levels.getpixel((round(x * 1004 / 1800), round(91 * 1004 / 1800))) == color
+print("22 fixed-clock console states passed")
+
+groups = {}
+for line in Path("build/captions.txt").read_text(encoding="utf-8").splitlines():
+    *coords, label = line.split(" ", 5)
+    width, x, y, w, h = map(int, coords)
+    assert 0 <= x < x + w <= width and 0 <= y < y + h <= round(width * .6), line
+    boxes = groups.setdefault(width, [])
+    for left, top, right, bottom, other in boxes:
+        assert x >= right or y >= bottom or x+w <= left or y+h <= top, (line, other)
+    boxes.append((x, y, x + w, y + h, label))
+assert len(groups) == 20 and min(map(len, groups.values())) > 300
+print("Caption bounds and spacing passed at 20 widths")
 
 for row in json.loads(Path("software/index.json").read_bytes()):
     if row["live"]:

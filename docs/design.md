@@ -31,9 +31,11 @@ run from left to right with the digit as the index within a column.
 Zoom and scroll change the viewport. A compatible bitmap caches only
 the viewport, with incremental lamp and clock updates. A client dimension
 above 4096 pixels or a failed allocation switches to direct drawing.
-The artwork uses hand-drawn seven-row capitals, narrower variants for
-dense captions and scalable strokes at larger sizes. Small displays use
-a reduced alphabet and omit labels that cannot fit. A Python build step
+The [drafting alphabet](../src/lettering.txt) supplies three raster sizes
+(3 × 5, 4 × 7 and 5 × 7) and a stroke drawing for each glyph. A narrow
+caption can stretch the smallest strike to seven rows. At ten pixels high
+with at least seven pixels of pitch the renderer switches to polylines.
+At the smallest sizes it omits long captions that cannot fit. A Python build step
 flattens the DAC plate curves into integer coordinates for GDI. No SVG
 reader or installed Cyrillic typeface is required.
 
@@ -146,7 +148,8 @@ storage uses the same temporary-file replacement as magnetic saves.
 ## Verification
 
 Run `make check` from the repository root. The Watcom executable is a
-439,808-byte i386 Windows GUI program with subsystem version 4.0.
+445,952-byte i386 Windows GUI program with subsystem version 4.0.
+All four 16- and 32-pixel icon images at 4 and 8 bits per pixel are checked in the executable.
 The import audit covers KERNEL32, USER32, GDI32 and COMDLG32. The
 object checks cover the CPU, session, storage, printer, renderer and
 window code. A physical 386 without an FPU remains untested.
@@ -155,19 +158,22 @@ window code. A physical 386 without an FPU remains untested.
 | --- | --- |
 | Host C compiler and Open Watcom 2 under Wine | Byte-identical v1 traces for 3,745 tacts across Division, Addition, Loop, Magnetic recording and 2,000 tacts of Film |
 | Watcom operator tests | Manual entry, interlocks, power, tick wrap, all speeds, recording, interrupted writes, playback, canceled eject, failed replacement, mixed cells and 819 exported lines passed |
-| [Wine 10, 1024 × 768](console.png) and [1920 × 1080](desk.png) | Zoom, scrolling, About, resize, maximize, division, stepping, printer, tape drives, library search, listing pagination, Era demo, guided Addition and exit passed |
+| Wine 10 at 640 × 480, 800 × 600, [1024 × 768](console.png), 1280 × 960 and [1920 × 1080](desk.png) | Zoom, scrolling, F1, About, maximize, drag resize at widths of 1024 and above, division, stepping, printer, tape drives, library search, listing pagination, Era demo, guided Addition and exit passed |
 | Watcom example tests | 16 jobs, two tutorials, 16 byte-exact UTF-8 exports, injected failures and 24 session restores with unsaved tape and 300 lines of paper passed |
 | Watcom debugger and sessions | Decode, breakpoints, all 16 jobs with pauses, overlay mappings, 4,101-row recording, wraparound, failed recording, damaged files, paper and mid-transfer and division restores passed |
-| Wine debugger at both resolutions | Debug example, pause at 0020, step to 0021 with listing follow, trace, rules and verified completion passed |
-| Wine instrumented renderer | 32 resize and repaint cycles, zero failed GDI releases and zero tracked objects left |
+| Wine debugger at all five resolutions | Debug example, pause at 0020, step to 0021 with listing follow, trace, rules and verified completion passed |
+| Wine instrumented renderer | 32 resize and repaint cycles including four minimize and restore pairs, zero failed GDI releases and zero tracked objects left |
 | Windows 95 4.00.950, English | Launch, zoom, scroll, division, addition with single steps, recording, save, reopen, playback and exit at 640 × 480 with 16 colors |
+| Windows 95 at 1024 × 768 | [Division and printer](win95-print.png), zoom, pan, fit, [debugger at 0016](win95-debug.png), Era demo verification, return to Division, F1 and exit passed |
 | [Windows 95 library](win95-era.png) | Search, page two of square, both tutorials, lib-sqrt, era-demo, production, Return to console and exit passed |
 | [Windows 95 debugger](win95-trace.png) | Saved Addition at 0022, stepped, restored and resumed to 0026. Stopped the Era translator at 0020, followed two steps in the listing and resumed to Verified |
 
-The instrumented build writes seven fixed-clock frames to `build/fixture-*.png`
+The instrumented build writes 22 fixed-clock frames to `build/fixture-*.png`
 via the Pillow test. They cover power off, ready, command entry, running,
-interlock, print and halt. The test checks the centers of 212 controls
-and 161 signal lamps at fit size and at 25% intervals through 400%.
+interlock, print, halt, warm-up, held controls, five lens levels and twelve
+paired selector and meter settings. The test checks caption rectangles for
+overlap and clipping at 20 widths from 450 through 7200 pixels. It checks the centers
+of 212 controls and 161 signal lamps at fit size and at 25% intervals through 400%.
 It also compares an incremental instrument update to a full redraw
 byte for byte and tests a canceled drag, a click and a blocked press.
 
@@ -176,9 +182,14 @@ Cirrus VGA, no network and a disposable disk overlay. To repeat, copy
 the executable via a data floppy, run it and follow the Division,
 Addition and magnetic examples in the [guide](../README.md). Check
 the printed lines and halt addresses, then exit to the desktop.
-Windows 95 at 1024 × 768 remains unverified. The guest driver only
-offered 640 × 480. Some captions are hidden at that scale. Use **1**
-and scroll to inspect them. No guest image is included.
+The PCI Cirrus adapter (`-vga cirrus`) ran at 640 × 480 with 16 colors.
+The driver listed 1024 × 768 in high color but reverted to VGA on restart.
+The ISA adapter (`-vga none -device isa-cirrus-vga`) ran at
+[1024 × 768 with 256 colors](win95-1024.png) using the installed
+Cirrus driver. Select that mode in the guest before launching the program.
+The application leaves the desktop mode alone. At either palette depth
+the desk and printer use solid white paper to avoid dither behind text.
+Use **1** and scroll for captions hidden at VGA size. No guest image is included.
 
 ![Windows 95 after Division](win95.png)
 
