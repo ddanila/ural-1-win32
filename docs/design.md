@@ -31,7 +31,35 @@ run from left to right with the digit as the index within a column.
 Zoom and scroll change the viewport. A compatible bitmap caches only
 the viewport, with incremental lamp and clock updates. A client dimension
 above 4096 pixels or a failed allocation switches to direct drawing.
-Stroke paths and a small grid supply Cyrillic independently of the locale.
+The artwork uses hand-drawn seven-row capitals, narrower variants for
+dense captions and scalable strokes at larger sizes. Small displays use
+a reduced alphabet and omit labels that cannot fit. A Python build step
+flattens the DAC plate curves into integer coordinates for GDI. No SVG
+reader or installed Cyrillic typeface is required.
+
+## Console audit
+
+The operator interface uses the labels and grouping from Smolnikov
+(1961), foldouts II.7–8. The table maps the Win32 controls to the
+numbered pages checked alongside the plates. For the distinctions between
+the illustrated machine and DAC, see the [research transcription](https://github.com/ddanila/ural-1/blob/1bc6b44/reference/transcriptions.md#m94104-and-m329331--smolnikov-1961).
+
+| Area | Win32 mapping | Reference |
+| --- | --- | --- |
+| Register lamps | 37 accumulator, 36 arithmetic, 36 control, 5 decoder, 11 counter, 18 command, φ and ω | II.7 and pp. 94–96 |
+| Mode lamps | 8 activity, 3 stop causes and 5 auxiliary indicators. The power fault and service lenses stay dark. The perforation indicator follows the foldout | II.7 and p. 96 |
+| Stop and overflow | Address enable plus 11 bits, block, clear and stop. Block takes priority | II.8 and pp. 96–97 |
+| Printing | Program I and II, octal/decimal selector and accumulator print. The second decimal selector is in Machine | II.8 and pp. 98–100 |
+| Transfer and inspection | 7 transfer switches and 12 control address switches | II.8 and pp. 100–101 |
+| Drum and transports | Write inhibits, access stops, two erase buttons, repeat and command hold | II.8 and pp. 101–102 |
+| Command row | Initial start, reset, stop, run, step and skip. F8 is a modern single-tact operation | II.8 and p. 102 |
+| Keyboard | 144 digits, two signs, release and transfer for each bank | II.8 and pp. 102–103 |
+| Supply and time | Six power buttons, two selectors and two clock knobs. The three supply lights indicate the current sequence | II.7–8 and the power and timing references above |
+
+The renderer keeps the physical press separate from a latched selection.
+The same interlock check drives the cursor, disabled outlines, hints and
+action handler. A register hint reads the current machine value. Its
+bit can differ from the brightness accumulated over the preceding frame.
 
 ## I/O
 
@@ -51,7 +79,7 @@ event available to Save all. Tear off resets the spool.
 ## Verification
 
 Run `make check` from the repository root. The Watcom executable is a
-117,248-byte i386 Windows GUI program with subsystem version 4.0.
+126,464-byte i386 Windows GUI program with subsystem version 4.0.
 The import audit covers KERNEL32, USER32, GDI32 and COMDLG32. The
 object checks cover the CPU, session, storage, printer, renderer and
 window code. A physical 386 without an FPU remains untested.
@@ -60,9 +88,16 @@ window code. A physical 386 without an FPU remains untested.
 | --- | --- |
 | Host C compiler and Open Watcom 2 under Wine | Byte-identical v1 traces for 3,745 tacts across Division, Addition, Loop, Magnetic recording and 2,000 tacts of Film |
 | Watcom operator tests | Manual entry, interlocks, power, tick wrap, all speeds, recording, interrupted writes, playback, canceled eject, failed replacement, mixed cells and 819 exported lines passed |
-| [Wine 10, 1024 × 768](console.png) and [1920 × 1080](desk.png) | Zoom, scrolling, About, resize, maximize, division, stepping and exit passed |
+| [Wine 10, 1024 × 768](console.png) and [1920 × 1080](desk.png) | Zoom, scrolling, About, resize, maximize, division, stepping, printer, tape drives and exit passed |
 | Wine instrumented renderer | 32 resize and repaint cycles, zero failed GDI releases and zero tracked objects left |
-| Windows 95 4.00.950, English | Launch, real-time division, fast addition with single steps, recording, save, reopen, playback and exit at 640 × 480 with 16 colors |
+| Windows 95 4.00.950, English | Launch, zoom, scroll, division, addition with single steps, recording, save, reopen, playback and exit at 640 × 480 with 16 colors |
+
+The instrumented build writes seven fixed-clock frames to `build/fixture-*.png`
+via the Pillow test. They cover power off, ready, command entry, running,
+interlock, print and halt. The test checks the centers of 212 controls
+and 161 signal lamps at fit size and at 25% intervals through 400%.
+It also compares an incremental instrument update to a full redraw
+byte for byte and tests a canceled drag, a click and a blocked press.
 
 The Windows 95 check uses QEMU 10.2.1, a Pentium CPU, 32 MiB RAM,
 Cirrus VGA, no network and a disposable disk overlay. To repeat, copy
@@ -73,6 +108,6 @@ Windows 95 at 1024 × 768 remains unverified. The guest driver only
 offered 640 × 480. Some captions are hidden at that scale. Use **1**
 and scroll to inspect them. No guest image is included.
 
-![Windows 95 before initial start](win95.png)
+![Windows 95 after Division](win95.png)
 
-![Printer after division, addition, recording and playback](win95-detail.png)
+![Windows 95 printer after recording and playback](win95-detail.png)

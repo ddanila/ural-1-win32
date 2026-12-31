@@ -45,7 +45,7 @@ check: all build/stress.exe build/operator.exe build/compare.exe build/reference
 clean:
 	rm -rf build
 
-build/stress.exe: tests/resources.c $(COMMON) src/draw.c src/main.c src/console.h src/session.h $(CORE)/ural1.h | build
+build/stress.exe: tests/resources.c tests/fixtures.c $(COMMON) src/draw.c src/main.c src/console.h src/session.h $(CORE)/ural1.h | build
 	wcc386 $(FLAGS) -fo=build/stress.obj -fr=build/stress.err tests/resources.c
 	wlink system nt_win option quiet,stack=262144 name $@ file build/stress.obj $(addprefix file ,$(COMMON))
 
@@ -59,3 +59,8 @@ build/compare.exe: tests/compare.c build/cpu.obj
 
 build/reference: tests/compare.c $(CORE)/ural1.c $(CORE)/ural1.h | build
 	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -I$(CORE) $(filter %.c,$^) -o $@
+
+build/plate.h: src/plate.py src/plate.paths | build
+	python3 src/plate.py
+
+build/draw.obj build/stress.exe: build/plate.h

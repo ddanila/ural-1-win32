@@ -28,14 +28,24 @@ static void relinquish(BOOL success)
 #include "../src/draw.c"
 
 static void exercise(HWND window);
-#define UpdateWindow(w) exercise(w)
+static int exercising;
+#define UpdateWindow(w)                                                                            \
+    do {                                                                                           \
+        if (exercising)                                                                            \
+            UpdateWindow(w);                                                                       \
+        else                                                                                       \
+            exercise(w);                                                                           \
+    } while (0)
 #include "../src/main.c"
 #undef UpdateWindow
+#include "fixtures.c"
 
 static void exercise(HWND window)
 {
     FILE *log;
     int i;
+    exercising = 1;
+    fixtures(window);
     ShowWindow(window, SW_RESTORE);
     for (i = 0; i < 32; i++) {
         SetWindowPos(window, NULL, 0, 0, 640 + i * 9, 440 + i * 7, SWP_NOZORDER);

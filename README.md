@@ -9,12 +9,23 @@ The executable contains the lettering, the drawing and six programs.
 Division mounted. The printer opens automatically and prints `320000000000`.
 The machine halts at octal address `0016` after 19.820 seconds of machine time.
 
-[![Division in Wine at 1024 × 768](docs/console.png)](docs/desk.png)
+[![Console in Wine at 1024 × 768](docs/console.png)](docs/desk.png)
 
 ## Operate the console
 
-Hover over the Russian controls for English hints and octal values. Click a
-control or use Tab, Shift+Tab and Space. F1 opens the operating instructions.
+Hover over a register lamp to see its bit number, current bit and octal
+register value. The mode lamps show their function and whether they are lit.
+During a run, brightness averages activity across a frame. Stop with F6
+to inspect a stable value.
+
+Hover over a Russian control for an English hint, switch position or
+pending entry. Unavailable controls have lighter outlines. The status bar
+explains the interlock. Click to operate, or use Tab, Shift+Tab and Space.
+Dragging off a button before releasing cancels the press. F1 opens the
+operating instructions.
+
+At 1024 × 768 both plates fit together. Use **1** and the arrow keys to
+read the finest inscriptions. **0** returns to the overview.
 
 | Key | Action |
 | --- | --- |
@@ -59,8 +70,9 @@ Press Shift+F5 after each selection.
 
 ## Tapes and paper
 
-**View → Tape drives** shows mounted names, protection, pending changes
-and transfer progress. Use File or the drive buttons to load, rewind or
+[View → Tape drives](docs/drives.png) shows each tape, its protection
+state and transfer progress. On narrow displays `*MT` in the main status
+bar indicates an unsaved magnetic recording. Use File or the drive buttons to load, rewind or
 eject. Finish or reset an active transfer before changing media. Opening a
 punched tape mounts it without clearing the drum. Magnetic files open
 protected. Toggle **File → Write protection** to allow recording.
@@ -73,7 +85,8 @@ six- or twelve-digit octal value per line. Files may be up to 4 MiB.
 Saving preserves data and representable cell counts. Unused trailing
 cells after a shorter overwrite and input comments have no saved representation.
 
-The printer shows 256 lines per page. Use its View menu to navigate or
+The [printer](docs/paper.png) shows 256 lines per page. Its footer
+shows the current page, counter and whether the view follows new output. Use its View menu to navigate or
 resume following new output. Copy takes the selection or current page.
 **Save all as text** exports every page. Tear off clears the roll after
 confirmation. Closing the printer hides it. Exiting the application
@@ -115,5 +128,5 @@ on two virtual desktops. Screenshots go in `build/`.
 
 ## Credits
 
-The drawing, icon and lettering are original work under the [MIT license](LICENSE).
-See [NOTICE.md](NOTICE.md) for the illustration sources and compiler credit.
+The application and drawings use the [MIT license](LICENSE).
+See [NOTICE.md](NOTICE.md) for the DAC nameplate, illustration sources, compiler credit and the boot words excluded from MIT.

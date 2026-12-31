@@ -11,6 +11,7 @@ if [[ $# == 0 ]]; then
         wine32 build/stress.exe
     '
     grep -Fx "32 cycles, 0 outstanding, 0 errors" build/resources.txt
+    python3 tests/fixtures.py
     for res in 1024x768 1920x1080; do
         timeout 100 xvfb-run -a -s "-screen 0 ${res}x24" bash "$0" "$res"
     done
@@ -59,6 +60,14 @@ xdotool key --delay 100 73 73 73 73 73
 xdotool key ctrl+p
 timeout 10 xdotool search --onlyvisible --sync --name '^Printer - 3 lines' >/dev/null
 shot addition
+xdotool key alt+F4
+sleep .3
+xdotool key alt+v t
+timeout 10 xdotool search --onlyvisible --sync --name '^Tape drives$' >/dev/null
+xdotool key alt+b
+shot drives
+xdotool key Escape
+sleep .2
 xdotool key alt+f x
 wait "$pid"
 trap - EXIT

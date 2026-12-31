@@ -2,6 +2,7 @@
 HWND desk_window;
 static ConsoleState shown;
 static int zoom, page[2], offset[2], extent[2], dirty = 1;
+static int lens = -1;
 static int hover = -1, focus_key = -1, pressed = -1, status = 1, suspended;
 static DWORD frame;
 static HDC cache;
@@ -23,6 +24,7 @@ static void layout(HWND w)
     static int busy;
     if (busy || IsIconic(w))
         return;
+    hover = lens = -1;
     busy = 1;
     ShowScrollBar(w, SB_BOTH, zoom != 0);
     GetClientRect(w, &r);
@@ -81,6 +83,7 @@ static void scroll(HWND w, int axis, int code, int thumb)
         return;
     }
     offset[axis] = max(0, min(pos, extent[axis] - page[axis]));
+    hover = lens = -1;
     SetScrollPos(w, axis ? SB_VERT : SB_HORZ, offset[axis], TRUE);
     dirty = 1;
     InvalidateRect(w, NULL, FALSE);
@@ -103,25 +106,33 @@ static void status_bar(HDC dc, RECT r)
     sprintf(line, "%s   |   %s   |   PC %04o   Command %06o   S %s   |   %02u:%02u:%02u.%03u",
             reason(), speeds[run.speed], m->pc, m->command, num, ms / 3600000, ms / 60000 % 60,
             ms / 1000 % 60, ms % 1000);
-    if (m->device)
+    if (r.right < 900)
+        sprintf(line, "%s%s  %s  PC %04o  C %06o  S %s  %02u:%02u:%02u.%03u",
+                run.changed ? "*MT " : "", reason(), speeds[run.speed], m->pc, m->command, num,
+                ms / 3600000, ms / 60000 % 60, ms / 1000 % 60, ms % 1000);
+    if (m->device && r.right < 900)
+        sprintf(dev, "%s %04o %u/%u  ", names[m->device], m->zone, m->progress, m->length);
+    else if (m->device)
         sprintf(dev, "%s %s  zone %04o   %u/%u     ", names[m->device],
                 m->seeking ? "seeking" : "transfer", m->zone, m->progress, m->length);
     strcpy(info, dev);
     if (run.note[0] && GetTickCount() - run.notice_ms < 2600)
         strcat(info, run.note);
+    else if (lens >= 0)
+        lamp_hint(lens, info + strlen(info));
     else if (id >= 0)
         control_hint(id, info + strlen(info));
-    else if (run.power == 2)
+    else if (run.power == 2) {
+        DWORD total = run.speed == REAL_TIME ? 150000UL : 5000UL;
+        DWORD elapsed = GetTickCount() - run.warm_start;
         sprintf(info, "Heating, bias ready in %lu s",
-                ((run.speed == REAL_TIME ? 150000UL : 5000UL) - (GetTickCount() - run.warm_start) +
-                 999) /
-                    1000);
-    else if (!m->device)
+                elapsed >= total ? 0UL : (total - elapsed + 999) / 1000);
+    } else if (!m->device)
         sprintf(info,
                 "Tape: %.180s   |   Shift+F5  Initial start     F5  Run     F6  Stop     F7  Step  "
                 "   F1  Help",
                 m->punched.zones ? run.name[0] : "empty");
-    if (run.changed)
+    if (run.changed && r.right >= 900)
         strcat(line, "   |   Magnetic tape unsaved");
     r.left = 7;
     r.top += 3;
@@ -140,8 +151,8 @@ static void paint(HWND w)
     GetClientRect(w, &client);
     r = client;
     r.bottom = max(1, r.bottom - strip());
-    if (pressed >= 0 && pressed < CONTROLS)
-        next.key[pressed] = 1;
+    if (pressed >= 0 && pressed == hover && !next.disabled[pressed])
+        next.pressed = pressed;
     if (!cache && r.right > 0 && r.right <= 4096 && r.bottom <= 4096) {
         cache = CreateCompatibleDC(dc);
         if (cache) {
@@ -159,8 +170,9 @@ static void paint(HWND w)
     }
     x = max(0, (r.right - extent[0]) / 2) - offset[0];
     y = max(0, (r.bottom - extent[1]) / 2) - offset[1];
-    if (dirty || !cache || memcmp(shown.key, next.key, CONTROLS) || shown.volts != next.volts ||
-        memcmp(shown.selector, next.selector, sizeof next.selector)) {
+    if (dirty || !cache || shown.pressed != next.pressed ||
+        memcmp(shown.disabled, next.disabled, CONTROLS) || memcmp(shown.key, next.key, CONTROLS) ||
+        shown.volts != next.volts || memcmp(shown.selector, next.selector, sizeof next.selector)) {
         HDC target = cache ? cache : dc;
         FillRect(target, &r, GetSysColorBrush(COLOR_APPWORKSPACE));
         draw_console(target, extent[0], x, y, &next);
@@ -179,7 +191,7 @@ static void paint(HWND w)
         status_bar(dc, client);
     EndPaint(w, &ps);
 }
-static int hit_test(LPARAM lp)
+static int locate(LPARAM lp, const RECT *rects, int count)
 {
     POINT pt;
     int i;
@@ -187,11 +199,12 @@ static int hit_test(LPARAM lp)
     pt.y = (short)HIWORD(lp);
     if (pt.y >= page[1])
         return -1;
-    for (i = 0; i < CONTROLS; i++)
-        if (PtInRect(hits + i, pt))
+    for (i = 0; i < count; i++)
+        if (PtInRect(rects + i, pt))
             return i;
     return -1;
 }
+static int hit_test(LPARAM lp) { return locate(lp, hits, CONTROLS); }
 static void change_focus(HWND w, int reverse)
 {
     RECT f;
@@ -205,7 +218,7 @@ static void change_focus(HWND w, int reverse)
         if (a < 0 || b > page[i])
             scroll(w, i, SB_THUMBPOSITION, offset[i] + (a + b - page[i]) / 2);
     }
-    hover = -1;
+    hover = lens = -1;
     InvalidateRect(w, NULL, FALSE);
 }
 static void menus(HWND w)
@@ -223,13 +236,7 @@ static void menus(HWND w)
     CHECK(PROTECT_M, run.cpu.magnetic.zones && !run.cpu.magnetic.writable);
 #undef CHECK
     for (i = OPEN_P; i <= REWIND_M; i++) {
-        int ok = run.cpu.stop && !run.cpu.device;
-        if (i == SAVE_M || i == SAVE_AS_M)
-            ok = ok && run.cpu.magnetic.count;
-        if (i == PROTECT_M || i == REWIND_M || i == EJECT_M)
-            ok = ok && run.cpu.magnetic.zones;
-        if (i == EJECT_P || i == REWIND_P)
-            ok = ok && run.cpu.punched.zones;
+        int ok = tape_enabled(i);
         EnableMenuItem(menu, i, MF_BYCOMMAND | (ok ? MF_ENABLED : MF_GRAYED));
     }
 }
@@ -244,7 +251,7 @@ static void command(HWND w, int id)
 {
     int size = extent[0] * 100 / WIDTH;
     run.note[0] = 0;
-    hover = -1;
+    hover = lens = -1;
     switch (id) {
     case FIT:
         zoom = 0;
@@ -301,6 +308,7 @@ static void command(HWND w, int id)
                    "For recording choose File > New blank magnetic tape, Programs > Magnetic\n"
                    "recording, then Shift+F5. Save with Ctrl+S. Reopen that tape, choose\n"
                    "Magnetic playback, then Shift+F5. Open printer with Ctrl+P.\n\n"
+                   "Hover over lamps for register bits and octal values. *MT means unsaved.\n"
                    "Tab and Space operate the desk. Use 0 to fit, 1 for actual size, +/- to\n"
                    "zoom and arrows to scroll. Right clock knob starts/stops, left resets.\n"
                    "After power off, switch on mains, then heat. Wait for bias, then anode.\n"
@@ -400,10 +408,14 @@ static LRESULT CALLBACK window_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     case WM_MOUSEMOVE:
         id = hit_test(lp);
-        if (hover != id) {
-            hover = id;
-            run.note[0] = 0;
-            InvalidateRect(w, NULL, FALSE);
+        {
+            int next_lens = id < 0 ? locate(lp, lenses, LAMPS) : -1;
+            if (hover != id || lens != next_lens) {
+                lens = next_lens;
+                hover = id;
+                run.note[0] = 0;
+                InvalidateRect(w, NULL, FALSE);
+            }
         }
         if (id >= 0)
             SetCursor(LoadCursor(NULL, available(id) ? IDC_CROSS : IDC_NO));
@@ -411,12 +423,23 @@ static LRESULT CALLBACK window_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
     case WM_LBUTTONDOWN:
         SetFocus(w);
         focus_key = -1;
-        pressed = hit_test(lp);
+        lens = -1;
+        hover = pressed = hit_test(lp);
+        if (pressed >= 0 && !available(pressed)) {
+            action(pressed, GetTickCount());
+            pressed = -1;
+            InvalidateRect(w, NULL, FALSE);
+            return 0;
+        }
         if (pressed >= 0) {
             SetCapture(w);
             InvalidateRect(w, NULL, FALSE);
             UpdateWindow(w);
         }
+        return 0;
+    case WM_SETFOCUS:
+    case WM_KILLFOCUS:
+        InvalidateRect(w, NULL, FALSE);
         return 0;
     case WM_CAPTURECHANGED:
         pressed = -1;
@@ -436,6 +459,7 @@ static LRESULT CALLBACK window_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
             return 0;
         }
         if (wp == VK_SPACE && focus_key >= 0) {
+            hover = lens = -1;
             if (!(lp & 0x40000000))
                 command(w, focus_key);
             return 0;
@@ -566,6 +590,8 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPSTR args, int show)
             command(w, shortcut(msg.wParam));
             continue;
         }
+        if (drive_message(&msg))
+            continue;
         TranslateMessage(&msg);
         DispatchMessage(&msg);
     }

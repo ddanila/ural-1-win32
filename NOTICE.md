@@ -32,3 +32,11 @@ the MIT license**, including when embedded in the executable. The other
 input includes substitute data. The film demonstration reconstructs
 lamp observations. No original tape, film or photograph is distributed.
 See the [DAC credits](https://github.com/ddanila/dac/blob/8ff43440f5de299737735fcea556f20f6a785851/NOTICE.md).
+
+## Nameplate
+
+The two paths in `src/plate.paths` are the «Урал» script and САМ
+monogram from [DAC’s original vector drawing](https://github.com/ddanila/dac/blob/8ff43440f5de299737735fcea556f20f6a785851/src/ural/plate.js),
+© 2026 Danila Sukharev, MIT. The Windows renderer adapts their proportions
+to the foldout and keeps its 1957 date and № 009. The original photograph
+is not included.

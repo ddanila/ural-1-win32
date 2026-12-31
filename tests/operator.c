@@ -31,9 +31,13 @@ static void example(int i)
 static void manual(void)
 {
     unsigned i, j;
-    char text[100];
+    char text[200];
     for (i = 0; i < CONTROLS; i++)
         control_hint(i, text);
+    for (i = 0; i < LAMPS; i++) {
+        lamp_hint(i, text);
+        REQUIRE(*text);
+    }
     for (i = 0; i < 18; i++)
         for (j = 0; j < 8; j++) {
             press(8 * i + j);
@@ -53,6 +57,8 @@ static void manual(void)
     REQUIRE(m->command == 0221345);
     press(STEP);
     REQUIRE(m->pc == 01345);
+    lamp_hint(PC, text);
+    REQUIRE(strstr(text, "bit 1 = 1") && strstr(text, "1345 octal"));
     press(17 * 8 + 3);
     press(SIGN_MINUS);
     press(ENTER_RIGHT);
@@ -107,6 +113,12 @@ static void manual(void)
     REQUIRE(!m->drum[0]);
     press(POWER_OFF);
     REQUIRE(!available(RUN));
+    control_hint(RUN, text);
+    REQUIRE(strstr(text, "Restore power"));
+    project(now);
+    REQUIRE(run.panel.disabled[RUN] && !run.panel.disabled[POWER]);
+    press(0);
+    REQUIRE(!run.panel.key[0]);
     press(POWER);
     press(POWER + 2);
     press(POWER + 4);
@@ -210,11 +222,14 @@ static void tapes(void)
     struct ural1_zone *old = m->punched.zones;
     REQUIRE(!mount_text(0, "bad", "822\n") && m->punched.zones == old);
     REQUIRE(!mount_text(1, "bad", "zone 0011\n000000\nzone 0011\n000000\n"));
+    REQUIRE(!tape_enabled(SAVE_M) && !tape_enabled(PROTECT_M));
     REQUIRE(tape_command(NEW_M));
+    REQUIRE(tape_enabled(PROTECT_M) && !tape_enabled(SAVE_M));
     example(4);
     finish();
     REQUIRE(run.changed && m->pc == 0033 && m->magnetic.count == 1 &&
             m->magnetic.zones[0].number == 011);
+    REQUIRE(tape_enabled(SAVE_M));
     REQUIRE(save_file(NULL, "build/test.umt", save_zones));
     f = fopen("build/test.umt", "rb");
     REQUIRE(f != NULL);

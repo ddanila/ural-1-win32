@@ -15,7 +15,7 @@ static char archive_path[MAX_PATH];
 static COLORREF paper_color;
 static int painting;
 static unsigned long count, page, shown;
-static HWND window, edit;
+static HWND window, edit, footer;
 static int follow = 1, opened;
 static HBRUSH sheet;
 static void format_number(char *s, uint64_t value, int decimal)
@@ -131,10 +131,16 @@ static void clear_roll(void)
 static void caption(void)
 {
     char title[150];
-    sprintf(title, "Printer - %lu lines  |  %s %u  |  Page %lu/%lu%s%s", count,
-            run.cpu.count_groups ? "Groups" : "Counter", run.cpu.print_count, page + 1,
-            last_page() + 1, follow ? "  |  Follow" : "", waiting ? "  |  Save pending lines" : "");
+    HMENU menu = GetMenu(window);
+    sprintf(title, "Printer - %lu lines", count);
     SetWindowText(window, title);
+    sprintf(title, "Page %lu/%lu    |    %s %u    |    %s    |    %s", page + 1, last_page() + 1,
+            run.cpu.count_groups ? "Groups" : "Counter", run.cpu.print_count,
+            follow ? "Follow" : "Paused", waiting ? "Save pending lines" : "[P] Perforated");
+    SetWindowText(footer, title);
+    EnableMenuItem(menu, FIRST_PAGE, MF_BYCOMMAND | (page ? MF_ENABLED : MF_GRAYED));
+    EnableMenuItem(menu, PREVIOUS_PAGE, MF_BYCOMMAND | (page ? MF_ENABLED : MF_GRAYED));
+    EnableMenuItem(menu, NEXT_PAGE, MF_BYCOMMAND | (page < last_page() ? MF_ENABLED : MF_GRAYED));
 }
 static void refresh(void)
 {
@@ -172,16 +178,22 @@ static LRESULT CALLBACK paper_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         ShowWindow(w, SW_HIDE);
         return 0;
     case WM_CTLCOLORSTATIC:
+        if ((HWND)lp != edit)
+            break;
         SetBkColor((HDC)wp, paper_color);
         return (LRESULT)sheet;
     case WM_SIZE:
-        if (edit)
-            MoveWindow(edit, 0, 0, LOWORD(lp), HIWORD(lp), TRUE);
+        if (edit && footer) {
+            int h = max(1, (int)HIWORD(lp) - 32);
+            MoveWindow(edit, 5, 4, max(1, (int)LOWORD(lp) - 10), h, TRUE);
+            MoveWindow(footer, 10, h + 10, max(1, (int)LOWORD(lp) - 20), 18, TRUE);
+        }
         return 0;
     case WM_COMMAND:
         if (lp) {
             if (LOWORD(wp) == 1 && HIWORD(wp) == EN_VSCROLL && !painting && GetFocus() == edit) {
                 follow = 0;
+                caption();
                 CheckMenuItem(GetMenu(w), FOLLOW, MF_BYCOMMAND | MF_UNCHECKED);
             }
             return 0;
@@ -233,6 +245,7 @@ void print_view(int open)
 {
     static unsigned previous;
     static int groups;
+    int automatic = !open && !opened && count;
     if (!opened && count) {
         open = 1;
         opened = 1;
@@ -245,6 +258,7 @@ void print_view(int open)
         wc.lpszClassName = "PrinterView";
         wc.lpfnWndProc = paper_proc;
         wc.hInstance = GetModuleHandle(NULL);
+        wc.hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1);
         wc.hCursor = LoadCursor(NULL, IDC_ARROW);
         RegisterClass(&wc);
         {
@@ -257,7 +271,7 @@ void print_view(int open)
         AppendMenu(file, MF_STRING, COPY_LINE, "&Copy selection or page");
         AppendMenu(file, MF_STRING, SAVE_PAPER, "&Save all as text...");
         AppendMenu(file, MF_STRING, TEAR, "&Tear off paper...");
-        AppendMenu(view, MF_STRING, FOLLOW, "&Follow");
+        AppendMenu(view, MF_STRING, FOLLOW, "F&ollow");
         AppendMenu(view, MF_STRING, FIRST_PAGE, "&First page");
         AppendMenu(view, MF_STRING, PREVIOUS_PAGE, "&Previous page");
         AppendMenu(view, MF_STRING, NEXT_PAGE, "&Next page");
@@ -272,7 +286,12 @@ void print_view(int open)
                             WS_VISIBLE | WS_CHILD | ES_READONLY | ES_MULTILINE | WS_VSCROLL |
                                 ES_AUTOVSCROLL | ES_NOHIDESEL,
                             0, 0, r.right, r.bottom, window, (HMENU)1, wc.hInstance, NULL);
+        footer = CreateWindow("STATIC", "", WS_CHILD | WS_VISIBLE | SS_LEFT | SS_NOPREFIX, 0, 0, 1,
+                              1, window, NULL, wc.hInstance, NULL);
+        SendMessage(footer, WM_SETFONT, (WPARAM)GetStockObject(DEFAULT_GUI_FONT), FALSE);
+        SendMessage(window, WM_SIZE, 0, MAKELPARAM(r.right, r.bottom));
         SendMessage(edit, WM_SETFONT, (WPARAM)GetStockObject(ANSI_FIXED_FONT), TRUE);
+        SendMessage(edit, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELPARAM(10, 8));
     }
     if (!window)
         return;
@@ -284,8 +303,13 @@ void print_view(int open)
     }
     previous = run.cpu.print_count;
     groups = run.cpu.count_groups;
-    if (open)
-        ShowWindow(window, SW_SHOWNOACTIVATE);
+    if (open) {
+        ShowWindow(window, automatic ? SW_SHOWNOACTIVATE : SW_SHOWNORMAL);
+        if (!automatic) {
+            SetForegroundWindow(window);
+            SetFocus(edit);
+        }
+    }
 }
 void tools_close(void)
 {

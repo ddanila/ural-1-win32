@@ -57,11 +57,12 @@ enum Control {
     CONTROLS
 };
 typedef struct {
-    BYTE lamp[LAMPS], key[CONTROLS];
+    BYTE lamp[LAMPS], key[CONTROLS], disabled[CONTROLS];
+    int pressed;
     int hour, minute, second, watch, volts, selector[2];
 } ConsoleState;
 void draw_console(HDC dc, int width, int left, int top, const ConsoleState *state);
-extern RECT hits[CONTROLS];
+extern RECT hits[CONTROLS], lenses[LAMPS];
 void instruments(HDC target, int width, int left, int top, const ConsoleState *s,
                  const ConsoleState *previous);
 #endif

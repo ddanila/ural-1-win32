@@ -122,31 +122,40 @@ static void consume(struct ural1_event e, DWORD now)
         message("Printer full. Save all to include pending lines, then tear off paper.");
     }
 }
-int available(int id)
+static const char *blocked(int id)
 {
     if (id == DIAL1 || id == DIAL2 || id == WATCH || id == WATCH_RESET || id == POWER_OFF ||
         id == RESTORE_POWER)
-        return 1;
-    if (id >= POWER && id < POWER + 6)
-        return id != POWER + 2 ? (id != POWER + 4 || run.power >= 3) : run.power >= 1;
+        return NULL;
+    if (id >= POWER && id < POWER + 6) {
+        if (id == POWER + 2 && !run.power)
+            return "Turn on mains first.";
+        if (id == POWER + 4 && run.power < 3)
+            return run.power == 2 ? "Wait for bias." : "Turn on mains and heaters first.";
+        return NULL;
+    }
     if (run.power < 4)
-        return 0;
+        return "Restore power or complete the power sequence.";
     if (run.failed && (id == RUN || id == STEP || id == TACT || id == PRINT_SUM || id == INITIAL))
-        return 0;
-    if (id == STEP && m->device)
-        return 0;
-    if (id == ENTER_LEFT || id == SKIP)
-        return m->stop && !m->device && !m->phase;
-    if (id == STEP || id == TACT || id == ERASE_LEFT || id == ERASE_RIGHT || id == ENTER_RIGHT)
-        return m->stop != 0;
-    return 1;
+        return "Save paper and tear off the roll.";
+    if ((id == ENTER_LEFT || id == SKIP || id == STEP || id == TACT || id == ERASE_LEFT ||
+         id == ERASE_RIGHT || id == ENTER_RIGHT) &&
+        !m->stop)
+        return "Stop with F6 first.";
+    if (id == STEP && (m->device || (!m->idle && !m->phase && m->print_mode != 1 &&
+                                     ((m->command >> 12) & 037) == 031)))
+        return "Group transfer. Use Run or F8 for one tact.";
+    if ((id == ENTER_LEFT || id == SKIP) && (m->device || m->phase))
+        return "Finish the instruction or reset first.";
+    return NULL;
 }
+int available(int id) { return !blocked(id); }
 void action(int id, DWORD now)
 {
     BYTE *k = p->key;
     int index;
     if (!available(id)) {
-        message("Control unavailable. Check power, stop state and transfer.");
+        message(blocked(id));
         return;
     }
     if (id < SIGN_PLUS) {
@@ -246,11 +255,6 @@ void action(int id, DWORD now)
         return;
     case STEP:
         cancel_erase();
-        if (m->device ||
-            (!m->idle && !m->phase && m->print_mode != 1 && ((m->command >> 12) & 037) == 031)) {
-            message("Group transfer. Use Run or F8 for one tact.");
-            return;
-        }
         consume(ural1_step_lamps(m, NULL), now);
         break;
     case TACT:
@@ -337,6 +341,10 @@ void project(DWORD now)
     SYSTEMTIME t;
     int a = p->selector[0];
     BYTE *modes = p->lamp + MODES;
+    int i;
+    p->pressed = -1;
+    for (i = 0; i < CONTROLS; i++)
+        p->disabled[i] = !available(i);
     GetLocalTime(&t);
     p->hour = t.wHour % 12;
     p->minute = t.wMinute;
@@ -437,6 +445,74 @@ void control_hint(int id, char *buf)
             sprintf(buf + strlen(buf), "  /  rectifier %d", (pos - 9) * 12 + p->selector[1] + 1);
     } else
         strcpy(buf, id == WATCH ? "Stopwatch start / stop / reset" : "Reset stopwatch");
-    if (!available(id))
-        strcat(buf, " (unavailable)");
+    if (id <= SIGN_MINUS || (id >= POWER && id < DRUM_LOCK && !(id & 1)) ||
+        (id >= DRUM_LOCK && id < INITIAL) ||
+        (id >= REPEAT_KEY && id < DIAL1 && id != CLEAR_PHI && id != PRINT_SUM))
+        strcat(buf, p->key[id] ? "  [on]" : "  [off]");
+    if (blocked(id)) {
+        strcat(buf, "  /  ");
+        strcat(buf, blocked(id));
+    }
+}
+void lamp_hint(int id, char *buf)
+{
+    static const char *modes[] = {"Magnetic recording or playback",
+                                  "Punched tape input",
+                                  "Result printing",
+                                  "Perforation",
+                                  "Program listing I",
+                                  "Program listing II",
+                                  "Repeat",
+                                  "Stopped",
+                                  "Power fault (unmodelled)",
+                                  "Magnetic access stop",
+                                  "Punched access stop",
+                                  "Service control (unmodelled)",
+                                  "Command reset inhibited",
+                                  "Drum writes inhibited",
+                                  "Magnetic writes inhibited",
+                                  "Overflow blocked"};
+    const char *name;
+    int bit, digits;
+    uint64_t value;
+    char v[16];
+    if (id >= PHI) {
+        name = id == PHI ? "Arithmetic phi" : id == OMEGA ? "Omega" : modes[id - MODES];
+        sprintf(buf, "%s  /  %s", name, p->lamp[id] ? "lit" : "dark");
+        return;
+    }
+    if (id < REG) {
+        name = "Accumulator";
+        value = m->s;
+        bit = id - SUM;
+        digits = 13;
+    } else if (id < CONTROL) {
+        name = "Arithmetic register";
+        value = m->r;
+        bit = id - REG;
+        digits = 12;
+    } else if (id < OP) {
+        name = "Control register";
+        value = ural1_control(m);
+        bit = id - CONTROL;
+        digits = 12;
+    } else if (id < PC) {
+        name = "Operation";
+        value = m->decoder;
+        bit = id - OP;
+        digits = 2;
+    } else if (id < COMMAND) {
+        name = "Command counter";
+        value = m->pc;
+        bit = id - PC;
+        digits = 4;
+    } else {
+        name = "Command register";
+        value = m->command;
+        bit = id - COMMAND;
+        digits = 6;
+    }
+    octal(v, value, digits);
+    sprintf(buf, "%s  /  bit %d = %d  /  %s octal%s", name, bit + 1, (int)((value >> bit) & 1), v,
+            run.power < 4 ? "  (power off)" : "");
 }

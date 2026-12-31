@@ -4,9 +4,10 @@
 const char *program_names[PROGRAMS] = {
     "Division",           "Addition",           "Loop",
     "Film demonstration", "Magnetic recording", "Magnetic playback"};
-static HWND drives, info;
+static HWND drives, info[3], buttons[10];
+static int protected_tape;
 static struct ural1 *const m = &run.cpu;
-static char last_drive[800];
+static char previous[3][360];
 
 static int error(HWND parent, const char *s)
 {
@@ -250,21 +251,74 @@ static LRESULT CALLBACK drive_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     }
     if (msg == WM_COMMAND) {
-        SendMessage(desk_window, WM_COMMAND, wp, 0);
+        if (LOWORD(wp) == IDCANCEL)
+            ShowWindow(w, SW_HIDE);
+        else if (LOWORD(wp) >= OPEN_P && LOWORD(wp) <= REWIND_M)
+            SendMessage(desk_window, WM_COMMAND, wp, 0);
         return 0;
     }
     return DefWindowProc(w, msg, wp, lp);
 }
+int tape_enabled(int id)
+{
+    if (!m->stop || m->device)
+        return 0;
+    switch (id) {
+    case SAVE_M:
+    case SAVE_AS_M:
+        return m->magnetic.count != 0;
+    case PROTECT_M:
+    case REWIND_M:
+    case EJECT_M:
+        return m->magnetic.zones != NULL;
+    case EJECT_P:
+    case REWIND_P:
+        return m->punched.zones != NULL;
+    }
+    return 1;
+}
+static HWND part(const char *type, const char *label, DWORD flags, int x, int y, int width,
+                 int height, int id)
+{
+    HWND w = CreateWindow(type, label, WS_CHILD | WS_VISIBLE | flags, x, y, width, height, drives,
+                          (HMENU)id, GetModuleHandle(NULL), NULL);
+    SendMessage(w, WM_SETFONT, (WPARAM)GetStockObject(DEFAULT_GUI_FONT), FALSE);
+    return w;
+}
+static void drive_label(int mag)
+{
+    const struct ural1_media *drive = mag ? &m->magnetic : &m->punched;
+    const char *path = run.name[mag];
+    char line[360];
+    if (!drive->zones)
+        strcpy(line, "Empty");
+    else {
+        const char *state = mag ? (drive->writable ? "Writable" : "Protected") : "Read only";
+        if (!*path)
+            path = "Untitled";
+        sprintf(line, "%u zones   |   %s%s   |   %s", drive->count, state,
+                mag && run.changed ? " * Unsaved" : "", path);
+    }
+    if (strcmp(line, previous[mag])) {
+        SetWindowText(info[mag], line);
+        strcpy(previous[mag], line);
+    }
+}
+int drive_message(MSG *msg)
+{
+    return drives && IsWindowVisible(drives) && IsDialogMessage(drives, msg);
+}
 void drives_view(int open)
 {
-    char text[800];
+    static const char *names[] = {"&Open .upt...", "Re&wind", "&Eject",         "Open .&umt...",
+                                  "&Blank",        "Rew&ind", "Write &protect", "&Save",
+                                  "Save &as...",   "E&ject"};
+    static const int ids[] = {OPEN_P,   REWIND_P,  EJECT_P, OPEN_M,    NEW_M,
+                              REWIND_M, PROTECT_M, SAVE_M,  SAVE_AS_M, EJECT_M};
+    int i;
+    char text[180];
     if (!drives && open) {
         WNDCLASS wc;
-        int i;
-        static const char *names[] = {"Open .upt", "Rewind",  "Eject", "Open .umt", "Blank",
-                                      "Rewind",    "Protect", "Save",  "Save As",   "Eject"};
-        static const int ids[] = {OPEN_P,   REWIND_P,  EJECT_P, OPEN_M,    NEW_M,
-                                  REWIND_M, PROTECT_M, SAVE_M,  SAVE_AS_M, EJECT_M};
         memset(&wc, 0, sizeof wc);
         wc.lpszClassName = "TapeView";
         wc.lpfnWndProc = drive_proc;
@@ -273,37 +327,51 @@ void drives_view(int open)
         wc.hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1);
         RegisterClass(&wc);
         drives = CreateWindow(wc.lpszClassName, "Tape drives", WS_CAPTION | WS_SYSMENU | WS_POPUP,
-                              20, 60, 540, 310, desk_window, NULL, wc.hInstance, NULL);
+                              20, 60, 534, 310, desk_window, NULL, wc.hInstance, NULL);
         if (!drives)
             return;
-        info = CreateWindow("STATIC", "", WS_CHILD | WS_VISIBLE | SS_LEFT | SS_NOPREFIX, 10, 8, 512,
-                            155, drives, NULL, wc.hInstance, NULL);
+        part("BUTTON", "Punched tape", BS_GROUPBOX, 10, 7, 506, 86, 0);
+        part("BUTTON", "Magnetic tape", BS_GROUPBOX, 10, 101, 506, 120, 0);
+        info[0] = part("STATIC", "", SS_NOPREFIX | SS_PATHELLIPSIS, 22, 28, 482, 18, 0);
+        info[1] = part("STATIC", "", SS_NOPREFIX | SS_PATHELLIPSIS, 22, 122, 482, 18, 0);
         for (i = 0; i < 10; i++) {
-            int row = i < 3 ? 0 : i < 7 ? 1 : 2, col = i < 3 ? i : i < 7 ? i - 3 : i - 7;
-            CreateWindow("BUTTON", names[i], WS_CHILD | WS_VISIBLE | WS_TABSTOP, 10 + col * 128,
-                         166 + row * 34, 122, 29, drives, (HMENU)ids[i], wc.hInstance, NULL);
+            int y = i < 3 ? 53 : i < 7 ? 147 : 181, col = i < 3 ? i : i < 7 ? i - 3 : i - 7;
+            buttons[i] =
+                part("BUTTON", names[i], WS_TABSTOP | (i == 6 ? BS_CHECKBOX : BS_PUSHBUTTON),
+                     22 + col * 122, y, 116, 26, ids[i]);
         }
+        info[2] = part("STATIC", "", SS_LEFT | SS_NOPREFIX, 13, 233, 502, 40, 0);
     }
-    if (!drives)
+    if (!drives || (!open && !IsWindowVisible(drives)))
         return;
-    sprintf(text,
-            "Punched tape (%u zones)\r\n%s\r\n\r\nMagnetic tape (%u zones)  %s%s\r\n%s\r\n\r\n%s   "
-            "Zone %04o   %u / %u",
-            m->punched.count, m->punched.zones ? run.name[0] : "Empty", m->magnetic.count,
-            m->magnetic.zones ? (m->magnetic.writable ? "Writable" : "Protected") : "Empty",
-            run.changed ? "  * Unsaved" : "",
-            m->magnetic.zones ? (*run.name[1] ? run.name[1] : "Blank tape") : "",
-            m->device == URAL1_PUNCH    ? "Reading punched"
-            : m->device == URAL1_PLAY   ? "Playing magnetic"
-            : m->device == URAL1_RECORD ? "Recording"
-                                        : "Idle",
-            m->zone, m->progress, m->length);
-    if (open || strcmp(last_drive, text)) {
-        SetWindowText(info, text);
-        strcpy(last_drive, text);
+    drive_label(0);
+    drive_label(1);
+    for (i = 0; i < 10; i++) {
+        int enabled = tape_enabled(ids[i]);
+        if (!!IsWindowEnabled(buttons[i]) != enabled)
+            EnableWindow(buttons[i], enabled);
+    }
+    if (open || protected_tape != (m->magnetic.zones && !m->magnetic.writable)) {
+        protected_tape = m->magnetic.zones && !m->magnetic.writable;
+        SendMessage(buttons[6], BM_SETCHECK, protected_tape, 0);
+    }
+    if (m->device)
+        sprintf(text,
+                "%s   |   %s zone %04o   |   %u / %u\r\nFinish the transfer or reset before "
+                "changing tapes.",
+                m->device == URAL1_PUNCH  ? "Punched input"
+                : m->device == URAL1_PLAY ? "Playback"
+                                          : "Recording",
+                m->seeking ? "Seeking" : "Transfer", m->zone, m->progress, m->length);
+    else
+        strcpy(text, m->stop ? "Idle" : "Running. Stop with F6 before changing tapes.");
+    if (strcmp(previous[2], text)) {
+        SetWindowText(info[2], text);
+        strcpy(previous[2], text);
     }
     if (open) {
         ShowWindow(drives, SW_SHOWNORMAL);
         SetForegroundWindow(drives);
+        SetFocus(buttons[0]);
     }
 }

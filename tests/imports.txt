@@ -24,6 +24,7 @@ DrawFocusRect
 DrawTextA
 Ellipse
 EnableMenuItem
+EnableWindow
 EndPaint
 ExitProcess
 FillRect
@@ -65,6 +66,7 @@ GetTickCount
 GetVersion
 InflateRect
 InvalidateRect
+IsDialogMessageA
 IsIconic
 IsWindowEnabled
 IsWindowVisible
@@ -78,6 +80,7 @@ MoveFileA
 MoveToEx
 MoveWindow
 MultiByteToWideChar
+PolyPolygon
 Polygon
 Polyline
 PostQuitMessage
