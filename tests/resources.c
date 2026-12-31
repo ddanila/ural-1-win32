@@ -1,0 +1,55 @@
+/* Exercise the same window and renderer on a private Wine desktop.
+   Count application-owned GDI objects and check that deletion succeeds.
+   No post-Win95 resource accounting APIs are needed. */
+#include "../src/console.h"
+#include <stdio.h>
+static int owned, errors, cycles;
+static HGDIOBJ acquire(HGDIOBJ object)
+{
+    if (object)
+        owned++;
+    else
+        errors++;
+    return object;
+}
+static void relinquish(BOOL success)
+{
+    if (success)
+        owned--;
+    else
+        errors++;
+}
+#define CreatePen(a, b, c) ((HPEN)acquire(CreatePen(a, b, c)))
+#define CreateSolidBrush(a) ((HBRUSH)acquire(CreateSolidBrush(a)))
+#define CreateCompatibleDC(a) ((HDC)acquire(CreateCompatibleDC(a)))
+#define CreateCompatibleBitmap(a, b, c) ((HBITMAP)acquire(CreateCompatibleBitmap(a, b, c)))
+#define DeleteObject(a) relinquish(DeleteObject(a))
+#define DeleteDC(a) relinquish(DeleteDC(a))
+#include "../src/draw.c"
+
+static void exercise(HWND window);
+#define UpdateWindow(w) exercise(w)
+#include "../src/main.c"
+#undef UpdateWindow
+
+static void exercise(HWND window)
+{
+    FILE *log;
+    int i;
+    ShowWindow(window, SW_RESTORE);
+    for (i = 0; i < 32; i++) {
+        SetWindowPos(window, NULL, 0, 0, 640 + i * 9, 440 + i * 7, SWP_NOZORDER);
+        SendMessage(window, WM_KEYDOWN, (i & 1) ? '0' : '1', 0);
+        SendMessage(window, WM_KEYDOWN, 'D', 0);
+        UpdateWindow(window);
+        if (owned != 2)
+            errors++;
+        cycles++;
+    }
+    DestroyWindow(window);
+    log = fopen("build/resources.txt", "wb");
+    if (log) {
+        fprintf(log, "%d cycles, %d outstanding, %d errors\n", cycles, owned, errors);
+        fclose(log);
+    }
+}

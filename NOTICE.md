@@ -1,0 +1,21 @@
+# Sources
+
+The reference is Smolnikov, *Programming the Ural*, 1961, unpaginated
+foldouts following the numbered text. Figure II.7, «Панель сигнализации»,
+is scan M329. Figure II.8, «Пульт управления», is scan M330. The 1957 date
+and serial number 009 belong to the illustrated plate.
+
+The local copy of `Smolnikov_programmirovanie_ural.djvu` was checked
+against the [research project's source register](https://github.com/ddanila/ural-1/blob/main/reference/SHA256SUMS).
+Its SHA-256 is `60cb3ea63589cca1e14b4b9e6f2440a8aa3df8e1dd16f6d74d060355a8d89bb9`.
+The original book, scans and OCR are outside this repository's license.
+No copies of the scans or OCR are distributed.
+
+The [DAC book schematic](https://github.com/ddanila/dac/tree/8ff43440f5de299737735fcea556f20f6a785851/src/ural)
+by Danila Sukharev provided a secondary reference for labels and grouping.
+
+[Open Watcom 2](https://github.com/open-watcom/open-watcom-v2) supplies
+the compiler, linker, resource compiler, headers and runtime. The optional
+bootstrap fetches the original binary distribution with its own license.
+Windows and Wine retain their own licenses. The screenshots document the
+application running in those environments.
