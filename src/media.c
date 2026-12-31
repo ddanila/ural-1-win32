@@ -4,8 +4,20 @@
 const char *program_names[PROGRAMS] = {
     "Division",           "Addition",           "Loop",
     "Film demonstration", "Magnetic recording", "Magnetic playback"};
-static HWND boxes[2];
 static HWND drives, info[3], buttons[10];
+static HWND boxes[2];
+static int band_center[2] = {76, 210};
+static void repaint_band(int mag)
+{
+    RECT r;
+    GetClientRect(drives, &r);
+    r.left = 22;
+    r.right -= 22;
+    r.top = band_center[mag] - 20;
+    r.bottom = band_center[mag] + 20;
+    InvalidateRect(drives, &r, FALSE);
+}
+
 static int protected_tape;
 static struct ural1 *const m = &run.cpu;
 static char previous[3][360];
@@ -280,11 +292,16 @@ static void roller(HDC dc, int x, int y, int phase)
         MoveToEx(dc, x, y, NULL);
         LineTo(dc, x + spoke[(phase + i) % 12], y - spoke[(phase + i + 3) % 12]);
     }
-    Ellipse(dc, x - 2, y - 2, x + 3, y + 3);
+    Ellipse(dc, x - 4, y - 4, x + 5, y + 5);
+    {
+        HGDIOBJ old = SelectObject(dc, GetStockObject(BLACK_BRUSH));
+        Ellipse(dc, x - 2, y - 2, x + 3, y + 3);
+        SelectObject(dc, old);
+    }
 }
 static void transport(HDC dc, int mag)
 {
-    int y = mag ? 210 : 76, x, k;
+    int y = band_center[mag], x, k;
     RECT client;
     int mid;
     int mounted = (mag ? m->magnetic.zones : m->punched.zones) != NULL;
@@ -331,6 +348,10 @@ static void transport(HDC dc, int mag)
         Ellipse(dc, x - 5, y - 9, x + 6, y + 2);
         Ellipse(dc, x - 2, y - 6, x + 3, y - 1);
         RoundRect(dc, x - 8, y + 7, x + 9, y + 18, 5, 5);
+        MoveToEx(dc, x - 5, y + 11, NULL);
+        LineTo(dc, x + 6, y + 11);
+        MoveToEx(dc, x - 4, y + 14, NULL);
+        LineTo(dc, x + 5, y + 14);
     }
     SelectObject(dc, GetStockObject(active ? BLACK_BRUSH : WHITE_BRUSH));
     RoundRect(dc, mid - 18, y - 18, mid + 18, y - 3, 6, 6);
@@ -342,7 +363,11 @@ static void transport(HDC dc, int mag)
     if (active) {
         const char *mark = m->seeking ? ">>" : m->device == URAL1_RECORD ? "REC" : "READ";
         HGDIOBJ font = SelectObject(dc, GetStockObject(DEFAULT_GUI_FONT));
-        TextOut(dc, mid - 53, y - 14, mark, strlen(mark));
+        RECT tag;
+        SetRect(&tag, mid - 62, y - 18, mid - 19, y);
+        SetTextColor(dc, RGB(0, 0, 0));
+        SetBkColor(dc, RGB(255, 255, 255));
+        DrawText(dc, mark, -1, &tag, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
         SelectObject(dc, font);
         if (paused) {
             SetRect(&r, 112, y - 6, 116, y + 6);
@@ -371,21 +396,27 @@ static void transport(HDC dc, int mag)
 }
 static LRESULT CALLBACK drive_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
 {
-    if (msg == WM_SIZE && buttons[9]) {
-        int i, width = LOWORD(lp), step = (width - 36) / 4;
+    if (msg == WM_GETMINMAXINFO) {
+        MINMAXINFO *size = (MINMAXINFO *)lp;
+        size->ptMinTrackSize.x = 424;
+        size->ptMinTrackSize.y = 398;
+        return 0;
+    }
+    if (msg == WM_SIZE && buttons[9] && wp != SIZE_MINIMIZED) {
+        int i, width = LOWORD(lp), height = HIWORD(lp), step = (width - 36) / 4;
+        int pad = max(0, (height - 368) / 2);
         for (i = 0; i < 2; i++) {
-            MoveWindow(boxes[i], 10, 7 + 134 * i, width - 20, i ? 166 : 128, TRUE);
-            MoveWindow(info[i], 22, 28 + 134 * i, width - 44, 18, TRUE);
+            int top = 7 + (134 + pad) * i;
+            band_center[i] = top + 69 + pad / 2;
+            MoveWindow(boxes[i], 10, top, width - 20, (i ? 166 : 128) + pad, TRUE);
+            MoveWindow(info[i], 22, top + 21, width - 44, 22, TRUE);
         }
         for (i = 0; i < 10; i++) {
             int col = i < 3 ? i : i < 7 ? i - 3 : i - 7;
-            MoveWindow(buttons[i], 22 + col * step,
-                       i < 3   ? 100
-                       : i < 7 ? 234
-                               : 268,
-                       step - 6, 28, TRUE);
+            int y = i < 3 ? 100 + pad : (i < 7 ? 234 : 268) + 2 * pad;
+            MoveWindow(buttons[i], 22 + col * step, y, step - 6, 28, TRUE);
         }
-        MoveWindow(info[2], 22, 316, width - 44, 42, TRUE);
+        MoveWindow(info[2], 22, 314 + 2 * pad, width - 44, height - 316 - 2 * pad, TRUE);
         InvalidateRect(w, NULL, TRUE);
         return 0;
     }
@@ -454,10 +485,7 @@ static void drive_label(int mag)
                 mag && run.changed ? " * Unsaved" : "", path);
     }
     if (strcmp(line, previous[mag])) {
-        RECT band;
-        int top = mag ? 190 : 56;
-        SetRect(&band, 22, top, 502, top + 40);
-        InvalidateRect(drives, &band, FALSE);
+        repaint_band(mag);
         SetWindowText(info[mag], line);
         strcpy(previous[mag], line);
     }
@@ -485,11 +513,12 @@ void drives_view(int open)
         wc.hCursor = LoadCursor(NULL, IDC_ARROW);
         wc.hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1);
         RegisterClass(&wc);
-        drives = CreateWindow(wc.lpszClassName, "Tape drives", WS_CAPTION | WS_SYSMENU | WS_POPUP,
-                              20, 60, 534, 398, desk_window, NULL, wc.hInstance, NULL);
+        drives = CreateWindow(wc.lpszClassName, "Tape drives",
+                              WS_CAPTION | WS_SYSMENU | WS_POPUP | WS_THICKFRAME, 20, 60, 534, 398,
+                              desk_window, NULL, wc.hInstance, NULL);
         if (!drives)
             return;
-        view_attach(drives, V_DRIVES);
+
         boxes[0] = part("BUTTON", "Punched tape  (.upt)", BS_GROUPBOX, 10, 7, 506, 128, 0);
         boxes[1] = part("BUTTON", "Magnetic tape  (.umt)", BS_GROUPBOX, 10, 141, 506, 166, 0);
         info[0] = part("STATIC", "", SS_NOPREFIX | SS_PATHELLIPSIS, 22, 28, 482, 18, 0);
@@ -501,6 +530,12 @@ void drives_view(int open)
                      22 + col * 122, y, 114, 28, ids[i]);
         }
         info[2] = part("STATIC", "", SS_LEFT | SS_NOPREFIX, 22, 316, 482, 40, 0);
+        view_attach(drives, V_DRIVES);
+        {
+            RECT client;
+            GetClientRect(drives, &client);
+            SendMessage(drives, WM_SIZE, 0, MAKELPARAM(client.right, client.bottom));
+        }
     }
     if (!drives || (!open && !IsWindowVisible(drives)))
         return;
@@ -508,10 +543,7 @@ void drives_view(int open)
         static int was_active, animated;
         for (i = 0; i < 2; i++) {
             if (open || animated != animations || was_active || m->device) {
-                RECT band;
-                int top = i ? 190 : 56;
-                SetRect(&band, 22, top, 502, top + 40);
-                InvalidateRect(drives, &band, FALSE);
+                repaint_band(i);
             }
         }
         was_active = !!m->device;

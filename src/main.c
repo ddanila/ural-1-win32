@@ -25,6 +25,7 @@ enum {
     HINTS,
     INTRO,
     RECOMMEND,
+    INSTRUMENT,
     SOUND = 1196,
     TYPE_COMMAND,
     TYPE_NUMBER,
@@ -60,6 +61,26 @@ static void preview_bank(ConsoleState *next)
 }
 static HMENU recent_menu;
 static int magnify, wheel_delta;
+static int status_height = 44;
+static RECT output_box;
+static const char *menu_help;
+static char entry_note[128];
+static int detail_mask = 6, pinned = -1, detail_height, detail_item = -1;
+static RECT detail_box;
+static int detail_target(void)
+{
+    if (pinned >= 0)
+        return pinned;
+    if (draft.width)
+        return bank_start() + draft.column * 8 + 3;
+    if (hover >= 0)
+        return hover;
+    if (lens >= 0)
+        return CONTROLS + lens;
+    if (focus_key >= 0)
+        return focus_key;
+    return recommended_control();
+}
 static UINT old_wheel;
 static void loupe(HWND w, HDC dc, int left, int top, const ConsoleState *state)
 {
@@ -118,7 +139,7 @@ static void arrange_tools(HWND w, int width, int y)
 #define GUIDE_HEIGHT 112
 static int strip(void)
 {
-    return (toolbar ? toolbar_height : 0) + ((status || draft.width) ? 44 : 0) +
+    return (toolbar ? toolbar_height : 0) + ((status || draft.width) ? status_height : 0) +
            (example.active ? GUIDE_HEIGHT : 0);
 }
 static void release(void)
@@ -152,9 +173,24 @@ static void layout(HWND w)
     busy = 1;
     ShowScrollBar(w, SB_BOTH, zoom != 0);
     GetClientRect(w, &r);
+    {
+        HDC dc = GetDC(w);
+        TEXTMETRIC tm;
+        HGDIOBJ font = SelectObject(dc, GetStockObject(DEFAULT_GUI_FONT));
+        GetTextMetrics(dc, &tm);
+        status_height = max(44, 2 * tm.tmHeight + 14);
+        SelectObject(dc, font);
+        ReleaseDC(w, dc);
+    }
     library_layout(r.right, r.bottom - GUIDE_HEIGHT, GUIDE_HEIGHT);
     r.bottom = max(1, r.bottom - strip());
     arrange_tools(w, r.right, r.bottom);
+    detail_height = r.bottom - 12 - (r.right - 12) * HEIGHT / WIDTH;
+    if (zoom || !(detail_mask & (1 << workspace)) || detail_height < 140)
+        detail_height = 0;
+    detail_height = min(244, detail_height);
+    r.bottom -= detail_height;
+    SetRect(&detail_box, 0, r.bottom, r.right, r.bottom + detail_height);
     if (r.right != page[0] || r.bottom != page[1])
         release();
     page[0] = r.right;
@@ -239,6 +275,177 @@ static const char *recovery(void)
         return "";
     }
 }
+static void pane(HDC dc, RECT r, const char *label)
+{
+    DrawEdge(dc, &r, EDGE_SUNKEN, BF_RECT | BF_ADJUST);
+    r.left += 4;
+    r.right -= 3;
+    DrawText(dc, label, -1, &r, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+}
+static void readings(HDC dc, RECT r, const char *num, unsigned ms)
+{
+    TEXTMETRIC tm;
+    char field[6][144];
+    int width[6], i, total = 0;
+    RECT cell = r;
+    GetTextMetrics(dc, &tm);
+    sprintf(field[0], "%s%.120s", run.changed ? "*MT " : "", reason());
+    strcpy(field[1], run.speed == SLOW ? "Slow" : run.speed == FAST ? "Fast" : "Real");
+    sprintf(field[2], "PC %04o", run.cpu.pc);
+    sprintf(field[3], "C %06o", run.cpu.command);
+    sprintf(field[4], "S %s", num);
+    sprintf(field[5], "%02u:%02u:%02u.%03u", ms / 3600000, ms / 60000 % 60, ms / 1000 % 60,
+            ms % 1000);
+    for (i = 0; i < 6; i++) {
+        width[i] = tm.tmAveCharWidth * strlen(field[i]) + 16;
+        total += width[i];
+    }
+    if (total + 40 > r.right - r.left) {
+        total -= width[3];
+        width[3] = 0;
+    }
+    if (total > r.right - r.left && width[0] < 90) {
+        total -= width[1];
+        width[1] = 0;
+    }
+    width[0] += r.right - r.left - total;
+    if (width[0] < 70) {
+        width[4] += width[0] - 70;
+        width[0] = 70;
+    }
+    for (i = 0; i < 6; i++)
+        if (width[i]) {
+            cell.right = cell.left + width[i] - 2;
+            pane(dc, cell, field[i]);
+            cell.left += width[i];
+        }
+}
+static const char *describe_menu(unsigned id)
+{
+    switch (id) {
+    case WS_CONSOLE:
+        return "Restore the floating tool windows.";
+    case WS_OPERATOR:
+        return "Watch tapes and paper beside the console.";
+    case WS_RESEARCH:
+        return "Inspect the drum and trace beside the console.";
+    case WS_REARRANGE:
+        return "Fit the selected workspace to the desktop again.";
+    case INSTRUMENT:
+        return "Show enlarged instruments in unused space below the console.";
+    case RECOMMEND:
+        return "Locate the next control in the current example.";
+    case HINTS:
+        return "Show English hints when the pointer rests on a control.";
+    case PAPER:
+        return "Read, search or export printer output.";
+    case DRIVES:
+        return "Inspect mounted media and transfer progress.";
+    case DEBUGGER:
+        return "Inspect registers, drum, trace and breakpoints.";
+    case RESET_LAYOUT:
+        return "Restore default zoom, windows and tool arrangement.";
+    case FIT:
+        return "Fit both plates in the console window.";
+    case ACTUAL:
+        return "Show the drawing at 1800 x 1080.";
+    case LARGER:
+        return "Enlarge the console drawing.";
+    case SMALLER:
+        return "Reduce the console drawing.";
+    case TOOLBAR:
+        return "Show or hide the row of shortcuts.";
+    case SOUND:
+        return "Enable synthesized mechanical sounds.";
+    case ANIMATE:
+        return "Animate lamps, needles, tape and paper.";
+    case STATUS:
+        return "Show or hide readings and operating hints.";
+    case MAGNIFY:
+        return "Magnify the area under the pointer.";
+    case INITIAL:
+        return "Start from the mounted punched tape.";
+    case RUN:
+        return "Resume execution.";
+    case STOP_KEY:
+        return "Pause execution without abandoning a transfer.";
+    case STEP:
+        return "Execute one operator step.";
+    case TACT:
+        return "Advance one machine tact, including during transfers.";
+    case RESET:
+        return "Reset the processor and abandon an incomplete transfer.";
+    case TYPE_COMMAND:
+        return "Draft a six-digit octal command. Enter transfers it.";
+    case TYPE_NUMBER:
+        return "Draft a signed twelve-digit octal number. Enter transfers it.";
+    case OPEN_P:
+        return "Mount a punched tape without clearing the drum.";
+    case OPEN_M:
+        return "Open a magnetic tape with write protection.";
+    case SAVE_M:
+    case SAVE_AS_M:
+        return "Save the current magnetic recording.";
+    case OPEN_STATE:
+        return "Restore a saved machine session.";
+    case SAVE_STATE:
+        return "Save the machine, media and paper together.";
+    case FORGET:
+        return "Remove all remembered paths.";
+    case REMEMBER:
+        return "Remember up to six paths beside the executable.";
+    case EXIT_APP:
+        return "Close Ural-1.";
+    case LIBRARY:
+        return "Browse the software catalog and historical jobs.";
+    case BACK:
+        return "Restore your console session after an example.";
+    case LESSONS:
+    case LESSON2:
+        return "Start a guided lesson in a separate session.";
+    case POWER_OFF:
+        return "Cut power and reset the processor.";
+    case RESTORE_POWER:
+        return "Restore ready power without waiting for warm-up.";
+    case REAL_MODE:
+        return "Run at machine speed.";
+    case SLOW_MODE:
+        return "Separate instructions for inspection.";
+    case FAST_MODE:
+        return "Run instructions in batches.";
+    case ABOUT:
+        return "View the nameplate and credits.";
+    case INTRO:
+        return "Read a short introduction to operating the machine.";
+    case HELP:
+        return "Search controls, lamps and operating instructions.";
+    case GUARD:
+        return "Ask before destructive operations.";
+    case SPLIT:
+        return "Separate arithmetic phases for stepping.";
+    case PR_DEC:
+        return "Switch the printer number format.";
+    case PUNCH_OUTPUT:
+        return "Mark output lines as perforated.";
+    case GROUP_COUNT:
+        return "Change the printer counter to groups.";
+    case NEW_M:
+        return "Mount a blank writable magnetic tape.";
+    case REWIND_M:
+    case REWIND_P:
+        return "Return this tape to its starting position.";
+    case EJECT_M:
+    case EJECT_P:
+        return "Remove the mounted tape.";
+    case PROTECT_M:
+        return "Change magnetic tape write protection.";
+    }
+    if (id >= PROGRAM && id < PROGRAM + PROGRAMS)
+        return "Mount this console program. Shift+F5 starts it.";
+    if (id >= RECENT && id < RECENT + RECENTS)
+        return "Open this recently used file.";
+    return NULL;
+}
 static void status_bar(HDC dc, RECT r)
 {
     char line[280], info[360], num[15], dev[90] = "";
@@ -246,23 +453,15 @@ static void status_bar(HDC dc, RECT r)
     int id = hover >= 0 ? hover : focus_key;
     unsigned ms = (unsigned)(m->elapsed / 1000000);
     static const char *names[] = {"", "Punched", "Playback", "Record"};
-    static const char *speeds[] = {"Real", "Slow", "Fast"};
     HGDIOBJ old;
     if (example.active)
         r.bottom -= GUIDE_HEIGHT;
-    r.top = r.bottom - 44;
+    r.top = r.bottom - status_height;
     FillRect(dc, &r, GetSysColorBrush(COLOR_BTNFACE));
     old = SelectObject(dc, GetStockObject(ANSI_FIXED_FONT));
     SetBkMode(dc, TRANSPARENT);
     SetTextColor(dc, GetSysColor(COLOR_BTNTEXT));
     octal(num, m->s, 13);
-    sprintf(line, "%-12s | %-4s | PC %04o   Command %06o   S %s   |   %02u:%02u:%02u.%03u",
-            reason(), speeds[run.speed], m->pc, m->command, num, ms / 3600000, ms / 60000 % 60,
-            ms / 1000 % 60, ms % 1000);
-    if (r.right < 900)
-        sprintf(line, "%s%-12s  %-4s  PC %04o  C %06o  S %s  %02u:%02u:%02u.%03u",
-                run.changed ? "*MT " : "", reason(), speeds[run.speed], m->pc, m->command, num,
-                ms / 3600000, ms / 60000 % 60, ms / 1000 % 60, ms % 1000);
     if (m->device && r.right < 900)
         sprintf(dev, "%s %04o %u/%u  ", names[m->device], m->zone, m->progress, m->length);
     else if (m->device)
@@ -292,15 +491,12 @@ static void status_bar(HDC dc, RECT r)
                 "   F1  Help",
                 m->punched.zones ? run.name[0] : "empty");
     if (r.right < 720) {
-        sprintf(line, "%s%-12s   %-4s   PC %04o   S %s   %u.%03u s", run.changed ? "*MT " : "",
-                reason(), speeds[run.speed], m->pc, num, ms / 1000, ms % 1000);
         if (!*run.alert && !*recovery() && !m->device && id < 0 && lens < 0 && !example.active &&
             run.power == 4 && (!run.note[0] || GetTickCount() - run.notice_ms >= 2600))
             sprintf(info, "Tape  %.36s    Shift+F5 Load    F5 Run    F6 Stop    F1 Help",
                     m->punched.zones ? run.name[0] : "empty");
     }
-    if (run.changed && r.right >= 900)
-        strcat(line, "   |   Magnetic tape unsaved");
+
     if (draft.width) {
         sprintf(line, "%s   %s%s    Column %d of %d", bank_start() ? "Number" : "Command",
                 draft.sign == SIGN_MINUS  ? "-"
@@ -312,13 +508,28 @@ static void status_bar(HDC dc, RECT r)
                 "Cancel",
                 bank_start() ? "+/-  Sign    " : "");
     }
-    r.left = 9;
-    r.right -= 8;
-    r.top += 3;
-    DrawText(dc, line, -1, &r, DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+    r.left += 2;
+    r.right -= 2;
+    r.top += 1;
+    r.bottom = r.top + status_height / 2 - 1;
+    if (draft.width) {
+        pane(dc, r, line);
+        if (*entry_note)
+            strcpy(info, entry_note);
+    } else
+        readings(dc, r, num, ms);
     SelectObject(dc, GetStockObject(DEFAULT_GUI_FONT));
-    r.top += 20;
-    DrawText(dc, info, -1, &r, DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+    OffsetRect(&r, 0, status_height / 2);
+    SetRectEmpty(&output_box);
+    if (paper_unread() && !draft.width) {
+        char note[48];
+        sprintf(note, "Printer +%lu", paper_unread());
+        output_box = r;
+        output_box.left = r.right - 140;
+        pane(dc, output_box, note);
+        r.right = output_box.left - 2;
+    }
+    pane(dc, r, menu_help ? menu_help : info);
     SelectObject(dc, old);
 }
 /* Visual persistence belongs only to the painted copy. */
@@ -348,6 +559,48 @@ static void motion(ConsoleState *next, DWORD now)
     }
     last_paint = now;
 }
+static void draw_detail(HDC target, const ConsoleState *state)
+{
+    RECT box = detail_box, title;
+    HGDIOBJ old = SelectObject(target, GetStockObject(DEFAULT_GUI_FONT));
+    char value[256], text[300];
+    int column = draft.width && pinned < 0;
+    detail_item = detail_target();
+    FillRect(target, &box, GetSysColorBrush(COLOR_BTNFACE));
+    InflateRect(&box, -4, -4);
+    DrawEdge(target, &box, EDGE_SUNKEN, BF_RECT | BF_ADJUST);
+    title = box;
+    title.bottom = box.top + max(22, GetSystemMetrics(SM_CYMENU) + 2);
+    box.top = title.bottom;
+    if (detail_item < 0) {
+        char acc[16];
+        lamp_value(SUM, acc);
+        sprintf(value, "Accumulator   %s", acc);
+    } else if (column)
+        sprintf(value, "%s   %s     Column %d of %d", bank_start() ? "Number" : "Command",
+                draft.digits, draft.column + 1, draft.width);
+    else if (detail_item < CONTROLS)
+        control_hint(detail_item, value);
+    else
+        lamp_hint(detail_item - CONTROLS, value);
+    sprintf(text, "%s%s", pinned >= 0 ? "Pinned    " : "", value);
+    FillRect(target, &title, GetSysColorBrush(COLOR_BTNFACE));
+    SetTextColor(target, GetSysColor(COLOR_BTNTEXT));
+    SetBkMode(target, TRANSPARENT);
+    DrawText(target, text, -1, &title,
+             DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+    instrument_detail(target, box, state, detail_item, column);
+    if (detail_item < 0) {
+        char cmd[16];
+        lamp_value(COMMAND, cmd);
+        sprintf(value, "Command   %s", cmd);
+        title.top = (box.top + box.bottom) / 2 - 12;
+        title.bottom = title.top + 20;
+        FillRect(target, &title, GetSysColorBrush(COLOR_BTNFACE));
+        DrawText(target, value, -1, &title, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+    }
+    SelectObject(target, old);
+}
 static void paint(HWND w)
 {
     PAINTSTRUCT ps;
@@ -362,7 +615,7 @@ static void paint(HWND w)
     if (key_down >= 0)
         next.pressed = key_down;
     r = client;
-    r.bottom = max(1, r.bottom - strip());
+    r.bottom = max(1, r.bottom - strip() - detail_height);
     if (pressed >= 0 && pressed == hover && !next.disabled[pressed])
         next.pressed = pressed;
     if (!cache && r.right > 0 && r.right <= 4096 && r.bottom <= 4096) {
@@ -422,6 +675,25 @@ static void paint(HWND w)
     guide_cue(dc);
     if (magnify)
         loupe(w, dc, x, y, &next);
+    if (detail_height) {
+        HDC buffer = CreateCompatibleDC(dc);
+        HBITMAP bmp = buffer ? CreateCompatibleBitmap(dc, r.right, detail_height) : NULL;
+        HGDIOBJ old = bmp ? SelectObject(buffer, bmp) : NULL;
+        if (old) {
+            OffsetRect(&detail_box, 0, -r.bottom);
+            draw_detail(buffer, &next);
+            OffsetRect(&detail_box, 0, r.bottom);
+            BitBlt(dc, detail_box.left, r.bottom, detail_box.right - detail_box.left, detail_height,
+                   buffer, detail_box.left, 0, SRCCOPY);
+            SelectObject(buffer, old);
+        } else
+            draw_detail(dc, &next);
+        if (bmp)
+            DeleteObject(bmp);
+        if (buffer)
+            DeleteDC(buffer);
+        r.bottom += detail_height;
+    }
     if (toolbar) {
         r.top = r.bottom;
         r.bottom += toolbar_height;
@@ -540,6 +812,7 @@ static void menus(HWND w)
     EnableMenuItem(menu, TYPE_COMMAND, MF_BYCOMMAND | (can_type(0) ? MF_ENABLED : MF_GRAYED));
     EnableMenuItem(menu, TYPE_NUMBER, MF_BYCOMMAND | (can_type(1) ? MF_ENABLED : MF_GRAYED));
     CHECK(HINTS, hints);
+    CHECK(INSTRUMENT, detail_mask & (1 << workspace));
     EnableMenuItem(menu, WS_REARRANGE, MF_BYCOMMAND | (workspace ? MF_ENABLED : MF_GRAYED));
     EnableMenuItem(menu, RECOMMEND,
                    MF_BYCOMMAND | (recommended_control() < 0 ? MF_GRAYED : MF_ENABLED));
@@ -640,6 +913,7 @@ static void show_column(HWND w)
 }
 static void begin_entry(HWND w, int number)
 {
+    entry_note[0] = 0;
     if (!can_type(number)) {
         message("Stop the operator console and clear interlocks before typing.");
         return;
@@ -672,9 +946,93 @@ static void commit_entry(HWND w)
     cancel_entry(w);
     display(w, now);
 }
+/* Only a single octal value, optionally grouped in triads. Validate the
+   entire clipboard string before changing any part of the current draft. */
+static int paste_value(const char *text)
+{
+    int n = 0, group = 0, spaced = 0, sign = 0;
+    char digits[13];
+    if (!draft.width)
+        return 0;
+    while (*text == ' ')
+        text++;
+    if (*text == '+' || *text == '-') {
+        if (draft.width != 12)
+            return 0;
+        sign = *text++ == '-' ? SIGN_MINUS : SIGN_PLUS;
+    }
+    while (*text) {
+        if (*text == ' ') {
+            while (*text == ' ')
+                text++;
+            if (!*text)
+                break;
+            if (!group || group > 3 || (spaced && group != 3))
+                return 0;
+            spaced = 1;
+            group = 0;
+        }
+        if (*text < '0' || *text > '7' || n >= 13)
+            return 0;
+        digits[n++] = *text++;
+        group++;
+    }
+    if (!n || (spaced && group != 3))
+        return 0;
+    if (n == 13 && digits[0] == '0' && draft.width == 12) {
+        memmove(digits, digits + 1, 12);
+        n--;
+    }
+    if (n > draft.width)
+        return 0;
+    memset(draft.digits, '0', draft.width);
+    memcpy(draft.digits + draft.width - n, digits, n);
+    draft.sign = sign;
+    draft.column = draft.width - 1;
+    draft.full = 1;
+    return 1;
+}
+static void clipboard_entry(HWND w, int paste)
+{
+    int ok = 0;
+    if (!paste) {
+        int i, n = 0;
+        char value[16];
+        if (draft.sign)
+            value[n++] = draft.sign == SIGN_MINUS ? '-' : '+';
+        for (i = 0; i < draft.width; i++)
+            value[n++] = draft.digits[i] == '_' ? '0' : draft.digits[i];
+        value[n] = 0;
+        ok = copy_value(w, value);
+        strcpy(entry_note, ok ? "Copied octal draft." : "Could not copy the draft.");
+    } else {
+        if (OpenClipboard(w)) {
+            HGLOBAL data = GetClipboardData(CF_TEXT);
+            if (data) {
+                const char *s = GlobalLock(data);
+                if (s) {
+                    DWORD size = GlobalSize(data);
+                    if (memchr(s, 0, min(size, 80UL)))
+                        ok = paste_value(s);
+                    GlobalUnlock(data);
+                }
+            }
+            CloseClipboard();
+        }
+        strcpy(entry_note,
+               ok ? "Pasted. Enter transfers, Esc cancels."
+                  : "Paste one octal value that fits this bank. The draft is unchanged.");
+    }
+    show_column(w);
+}
 static int edit_bank(HWND w, WPARAM key, LPARAM flags)
 {
     int digit;
+    if (draft.width && GetKeyState(VK_CONTROL) < 0 && (key == 'C' || key == 'V')) {
+        clipboard_entry(w, key == 'V');
+        return 1;
+    }
+    entry_note[0] = 0;
     if (!draft.width || GetKeyState(VK_CONTROL) < 0)
         return 0;
     if (key >= VK_NUMPAD0 && key <= VK_NUMPAD9)
@@ -820,6 +1178,7 @@ static void choose_workspace(HWND w, int mode)
     if (!arrange_workspace(mode))
         message("Tiling unavailable. Allow 1024 x 640 usable pixels or open tools separately from "
                 "View.");
+    layout(w);
     SetForegroundWindow(w);
     SetFocus(w);
 }
@@ -884,6 +1243,12 @@ static void command(HWND w, int id)
     case HINTS:
         hints = !hints;
         break;
+    case INSTRUMENT:
+        detail_mask ^= 1 << workspace;
+        layout(w);
+        if ((detail_mask & (1 << workspace)) && !detail_height)
+            message("Detail needs fit mode and 140 spare vertical pixels.");
+        break;
     case RECOMMEND:
         center_item(w, recommended_control(), 0);
         break;
@@ -947,6 +1312,8 @@ static void command(HWND w, int id)
         break;
     case RESET_LAYOUT:
         hints = 1;
+        pinned = -1;
+        detail_mask = 6;
         zoom = toolbar = magnify = 0;
         status = 1;
         focus_key = -1;
@@ -1091,7 +1458,13 @@ static void context_menu(HWND w, LPARAM lp)
         local = pt;
         ScreenToClient(w, &local);
         lp = MAKELPARAM(local.x, local.y);
-        item = hit_test(lp);
+        item =
+            detail_height && PtInRect(&detail_box, local)
+                ? (detail_item >= 0
+                       ? detail_item
+                       : CONTROLS +
+                             (local.y < (detail_box.top + detail_box.bottom) / 2 ? SUM : COMMAND))
+                : hit_test(lp);
         if (item < 0) {
             item = locate(lp, lenses, LAMPS);
             if (item < 0)
@@ -1118,8 +1491,13 @@ static void context_menu(HWND w, LPARAM lp)
                                                          : "&Copy description");
     AppendMenu(menu, MF_STRING, related,
                related == DRIVES  ? "Tape &drives"
-               : related == PAPER ? "&Printer"
+               : related == PAPER ? "P&rinter"
                                   : "&Debugger");
+    AppendMenu(menu, MF_SEPARATOR, 0, NULL);
+    AppendMenu(menu, MF_STRING, 4, "&Pin detail");
+    if (pinned >= 0)
+        AppendMenu(menu, MF_STRING, 5, "&Unpin detail");
+    AppendMenu(menu, MF_STRING, 6, "&Locate on console");
     cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, w, NULL);
     DestroyMenu(menu);
     if (cmd == 1)
@@ -1128,6 +1506,14 @@ static void context_menu(HWND w, LPARAM lp)
         center_item(w, item, 1);
     else if (cmd == 3)
         message(copy_value(w, value) ? "Copied." : "Cannot open clipboard.");
+    else if (cmd == 4 || cmd == 5) {
+        pinned = cmd == 4 ? item : -1;
+        detail_mask |= 1 << workspace;
+        layout(w);
+        if (!detail_height)
+            message("Detail needs fit mode and 140 spare vertical pixels.");
+    } else if (cmd == 6)
+        center_item(w, item, 0);
     else if (cmd)
         command(w, cmd);
 }
@@ -1197,12 +1583,18 @@ static LRESULT CALLBACK window_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         release();
         layout(w);
         return 0;
+    case WM_MENUSELECT:
+        menu_help = HIWORD(wp) & (MF_POPUP | MF_SEPARATOR) ? NULL : describe_menu(LOWORD(wp));
+        InvalidateRect(w, NULL, FALSE);
+        return 0;
     case WM_ENTERMENULOOP:
     case WM_ENTERSIZEMOVE:
         suspended++;
         return 0;
     case WM_EXITMENULOOP:
     case WM_EXITSIZEMOVE:
+        menu_help = NULL;
+        InvalidateRect(w, NULL, FALSE);
         if (suspended)
             suspended--;
         run.last_ms = GetTickCount();
@@ -1257,6 +1649,15 @@ static LRESULT CALLBACK window_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
             SetCursor(LoadCursor(NULL, available(id) ? IDC_CROSS : IDC_NO));
         return 0;
     case WM_LBUTTONDOWN:
+        if (status && paper_unread() && (short)LOWORD(lp) >= output_box.left &&
+            (short)LOWORD(lp) < output_box.right && (short)HIWORD(lp) >= output_box.top &&
+            (short)HIWORD(lp) < output_box.bottom) {
+            command(w, PAPER);
+            return 0;
+        }
+        if (detail_height && (short)HIWORD(lp) >= detail_box.top &&
+            (short)HIWORD(lp) < detail_box.bottom)
+            return 0;
         cancel_entry(w);
         locating = 0;
         SetFocus(w);
@@ -1371,6 +1772,8 @@ static LRESULT CALLBACK window_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
                        MB_YESNO | MB_ICONQUESTION) != IDYES)
             return 0;
         if (safe_to_close()) {
+            pref_write("DetailMask", detail_mask);
+            pref_write("PinnedInstrument", pinned);
             pref_write("Hints", hints);
             pref_write("Introduction", intro_seen);
             pref_write("Sounds", sound_enabled());
@@ -1471,15 +1874,16 @@ static HMENU menu_bar(void)
     MENU("&View");
     {
         HMENU choices = CreatePopupMenu();
-        AppendMenu(choices, MF_STRING, WS_CONSOLE, "&Console");
-        AppendMenu(choices, MF_STRING, WS_OPERATOR, "&Operator");
-        AppendMenu(choices, MF_STRING, WS_RESEARCH, "&Research");
+        AppendMenu(choices, MF_STRING, WS_CONSOLE, "&Console\tCtrl+1");
+        AppendMenu(choices, MF_STRING, WS_OPERATOR, "&Operator\tCtrl+2");
+        AppendMenu(choices, MF_STRING, WS_RESEARCH, "&Research\tCtrl+3");
         AppendMenu(choices, MF_STRING, WS_REARRANGE, "Re&arrange workspace");
         AppendMenu(sub, MF_POPUP, (UINT)choices, "&Workspace");
     }
     ITEM(PAPER, "&Printer\tCtrl+P");
     ITEM(DEBUGGER, "&Debugger...\tCtrl+D");
     ITEM(DRIVES, "&Tape drives");
+    ITEM(INSTRUMENT, "Instrument detai&l");
     ITEM(HINTS, "Control &hints");
     ITEM(RECOMMEND, "Show recommended &control");
     ITEM(MAGNIFY, "&Magnifier\tF2");
@@ -1522,6 +1926,8 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPSTR args, int show)
     desk_window = w;
     old_wheel = RegisterWindowMessage("MSWHEEL_ROLLMSG");
     views_init();
+    detail_mask = pref_read("DetailMask", 6, 0, 7);
+    pinned = pref_read("PinnedInstrument", -1, -1, CONTROLS + LAMPS - 1);
     hints = pref_read("Hints", 1, 0, 1);
     intro_seen = pref_read("Introduction", 0, 0, 1);
     toolbar = pref_read("Toolbar", 0, 0, 1);
@@ -1558,6 +1964,12 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPSTR args, int show)
     }
     UpdateWindow(w);
     while (GetMessage(&msg, NULL, 0, 0) > 0) {
+        if (msg.message == WM_KEYDOWN && GetKeyState(VK_CONTROL) < 0 && msg.wParam >= '1' &&
+            msg.wParam <= '3') {
+            if (!(msg.lParam & 0x40000000))
+                command(w, WS_CONSOLE + msg.wParam - '1');
+            continue;
+        }
         if (msg.message == WM_KEYDOWN && msg.wParam == VK_F1) {
             int topic = source_view(msg.hwnd);
             HWND owner = msg.hwnd;

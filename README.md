@@ -18,7 +18,8 @@ The first launch offers this in the status bar. Escape dismisses the hint.
 
 ## Arrange the workspace
 
-Choose **View → Workspace**. Console is the default.
+Choose **View → Workspace** or press **Ctrl+1** for Console (the default),
+**Ctrl+2** for Operator or **Ctrl+3** for Research.
 
 | Layout | When to use it |
 | --- | --- |
@@ -32,6 +33,19 @@ after the taskbar. Smaller desktops keep the windows floating. At
 Move windows independently or choose **Rearrange workspace** to tile
 them again. Choose **Console** to restore the previous floating layout.
 The application remembers the selected workspace on normal exit.
+
+**View → Instrument detail** uses spare space below the drawing. It starts
+on in Operator and Research. Press **0** for fit mode. The strip appears
+when at least 140 vertical pixels remain. With the pointer off the desk,
+it normally shows the accumulator and command lamps. Point at a lamp or
+control to enlarge it. The strip also follows keyboard focus, entry columns
+and lesson cues.
+
+Right-click a lamp or control and choose [Pin detail](docs/pinned.png)
+to keep it in view. **Shift+F10** opens the menu for the focused control.
+Right-click the strip to locate the item on the desk or unpin it. Operate
+controls on the desk itself. The pin is shared across workspaces. Each
+workspace remembers whether to show the strip.
 
 ## Operate the console
 
@@ -98,6 +112,13 @@ Shift+Tab to move, Backspace or Delete to clear a digit and + or − to
 set the number sign. Enter operates the bank and its transfer key.
 Escape or moving focus away discards the draft.
 
+During entry, **Ctrl+C** copies the draft with blank columns filled with
+zeros. **Ctrl+V** [pastes](docs/draft.png) a single octal value, padding
+short values on the left. Commands take up to six digits. Numbers take
+up to twelve, an optional leading sign and an optional thirteenth digit
+if it is a leading zero. Spaces may separate groups of three digits.
+An invalid paste leaves the draft intact. Press **Enter** to transfer.
+
 ### Remembering the layout
 
 On a normal exit, the application writes `URAL1.INI` beside the executable.
@@ -125,7 +146,9 @@ Anyone with the INI can read those paths. Omit it when
 sharing your copy.
 
 **Machine** defaults to Real time. Slow separates steps for inspection.
-Fast runs in batches. The status bar shows machine time in every mode.
+Fast runs in batches. The status bar shows the stop reason, speed, PC,
+command, accumulator and machine time as space permits. Highlight a menu
+item to see its explanation on the second line.
 The clock shows local time. Click its right knob to start, stop and clear
 the stopwatch in turn. Its left knob clears it immediately.
 
@@ -178,7 +201,9 @@ run** in Breakpoints disarms a temporary destination.
 instruction to compare its before and after registers directly below
 the list. Highlighted digits changed during that instruction. Short
 lines below each changed digit mark individual bits, most significant
-first. The row shows the start and duration in milliseconds. The
+first. In the [compact view](docs/workspace-trace.png), the row pairs
+the instruction with its event. Read the start and duration in milliseconds
+below the grouped registers. The
 detail area also reports writes, device events and stops. Each register
 group gives S, R, F and hexadecimal flag bits. **Export** saves the retained
 rows. **Record to file** starts a new continuous text log from the next
@@ -263,7 +288,8 @@ Press Shift+F5 after each selection.
 ## Tapes and paper
 
 [View → Tape drives](docs/drives.png) shows each tape, its protection
-state and transfer progress. The two loop drawings are schematic.
+state and transfer progress. Drag a corner to [resize the window](docs/resized.png).
+The floating layout remembers its size. The two loop drawings are schematic.
 Watch the rollers and direction arrow during a transfer. The head shows
 `READ` for input, `REC` for recording or `>>` while seeking. Two bars
 mean paused. The bar shows
@@ -281,6 +307,15 @@ The [examples](decks) use DAC punched tape text (.upt). Magnetic text
 six- or twelve-digit octal value per line. Files may be up to 4 MiB.
 Saving preserves data and representable cell counts. Unused trailing
 cells after a shorter overwrite and input comments have no saved representation.
+
+When the printer is hidden or minimized, **Printer +N** counts new
+lines in the console status bar. Click the count or press **Ctrl+P**.
+In the printer, use **Ctrl+F** to [find text](docs/find.png), **F3** to
+find the next match or **Shift+F3** to search backwards. Search ignores
+case, stays within a line and wraps once through the output present when
+you started searching. **Esc** cancels a search in progress. A match
+selects the text and pauses following. **Ctrl+G** jumps to a page by
+number, starting at 1.
 
 The [printer](docs/paper.png) shows 256 lines per page. The left arrow follows
 the last printed or fed line. Three bars in the right margin mark a

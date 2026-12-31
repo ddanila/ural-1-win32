@@ -220,6 +220,17 @@ moving any tool. Exiting while tiled writes these floating rectangles
 and the preset number. Startup recomputes tiles from the current work
 area. Below 1024 × 640 usable pixels, windows remain independent.
 
+`DetailMask` uses flag values 1, 2 and 4 for Console, Operator and Research
+respectively. The default is 6. `PinnedInstrument` stores a control or
+lamp index, with −1 for automatic tracking. The strip uses 140 to 244
+pixels of spare height in fit mode. Rendering a close-up preserves the
+main drawing’s hit rectangles and skips off-screen lettering.
+
+A printer search records the roll, line count, current page and selection.
+Each timer tick reads at most one page. Output can continue while the
+search wraps back to its starting position. A new search includes the
+lines that arrived in the meantime.
+
 The printer timer moves the edit control’s formatting rectangle and paper
 gutters together over at most 144 ms. A burst shares one advance. The
 roll accepts output immediately and scrolling or selection suspends
@@ -228,9 +239,9 @@ following. No animation offsets enter text exports or saved sessions.
 ## Verification
 
 Run `make check` from the repository root. The Watcom executable is a
-522,240-byte i386 Windows GUI program with subsystem version 4.0.
+535,552-byte i386 Windows GUI program with subsystem version 4.0.
 The audit checks all six icon sets in the executable at 16 and 32 pixels and both 4 and 8 bits per pixel.
-The import audit covers KERNEL32, USER32, GDI32 and COMDLG32. The
+The audit of 175 imports covers KERNEL32, USER32, GDI32 and COMDLG32. The
 object checks cover the CPU, session, storage, printer, sound, renderer and
 window code. A physical 386 without an FPU remains untested.
 
@@ -242,9 +253,12 @@ window code. A physical 386 without an FPU remains untested.
 | Watcom example tests | 16 jobs, two tutorials, 16 byte-exact UTF-8 exports, injected failures and 24 session restores with unsaved tape and 300 lines of paper passed |
 | Watcom debugger and sessions | Decode, breakpoints, all 16 jobs with pauses, overlay mappings, 4,101-row recording, wraparound, failed recording, damaged files, paper and mid-transfer and division restores passed |
 | Wine debugger at all five resolutions | Debug example, pause at 0020, step to 0021 with listing follow, trace, rules and verified completion passed |
-| Wine layout tests | Tile bounds, compact record indicator, workspace restart, restored floating placement, settings round trip, off-screen window, invalid values, reset, unavailable INI, recent files, toolbar, confirmations, animation and F1 help in six views |
+| Wine printer and entry | Valid and rejected octal pastes, selection across four pages, search in both directions during output, wraparound, missing text, unread count and invalid page handling |
+| Wine at 120 dpi | Operator and Research at 1280 × 960. A test build also exercised alternate system colors for controls, text and selections |
+| Wine layout tests | Pinned control and per-workspace detail after restart, tape window resized to 717 × 520, tile bounds, compact record indicator, workspace restart, restored floating placement, settings round trip, off-screen window, invalid values, reset, unavailable INI, recent files, toolbar, confirmations, animation and F1 help in six views |
 | Watcom sound tests | Synthesized samples and bounded playback with 20,000 cues using a simulated output device |
 | Wine console input | Octal and signed entry, correction, cancel, running and transfer interlocks, wheel anchoring and preserved selection across lines 256–257 |
+| Windows 95 at both resolutions | Copied and pasted command 221345, ran Division, found 3200 on paper and opened [Go to page](win95-page.png) |
 | Windows 95 workspace tests | Operator, Research, magnetic seek, recording and playback at zone 0011, Division at 0016 and restored Operator after relaunch at 1024 × 768. Floating fallback and Division with printer at 640 × 480 |
 | Windows 95 under QEMU at both display settings | Entered 221345 and stepped to 1345, used F2, paused punched input and finished Division at 0016. Sound Blaster 16 output captured at 1024 × 768. Silent fallback verified at 640 × 480 |
 | Wine instrumented renderer | 32 resize and repaint cycles including four minimize and restore pairs, zero failed GDI releases and zero tracked objects left |

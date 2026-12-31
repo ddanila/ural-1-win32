@@ -3,14 +3,28 @@
    blocks on disk so a Win95 edit-control limit cannot truncate the roll. */
 #define ROWS 256
 #define COLS 32
-enum { COPY_LINE = 800, SAVE_PAPER, TEAR, FOLLOW, FIRST_PAGE, PREVIOUS_PAGE, NEXT_PAGE, LAST_PAGE };
+enum {
+    COPY_LINE = 800,
+    SAVE_PAPER,
+    TEAR,
+    FOLLOW,
+    FIRST_PAGE,
+    PREVIOUS_PAGE,
+    NEXT_PAGE,
+    LAST_PAGE,
+    PAPER_FIND,
+    FIND_NEXT,
+    FIND_BACK,
+    GOTO_PAGE
+};
 typedef char Row[COLS];
 typedef struct {
     Row tail[ROWS], pending[3];
     int waiting, follow, opened;
     FILE *archive;
     char archive_path[MAX_PATH];
-    unsigned long count, page, shown, seen;
+    unsigned long count, page, shown, seen, unread;
+    Row query;
 } Spool;
 static Spool operator_roll = {.follow = 1}, example_roll;
 static Spool *roll = &operator_roll;
@@ -19,6 +33,16 @@ static COLORREF paper_color;
 static int painting, feed_offset;
 static HWND window, edit, footer, prev_button, next_button, follow_button;
 static DWORD feed_started;
+/* Capture the upper bound at Find time so Fast output cannot extend a scan. */
+static struct {
+    Spool *source;
+    unsigned long count, page, start;
+    int reverse, wrapped, offset;
+    Row key;
+} scan;
+static void find_tick(void);
+static int paper_visible(void) { return window && IsWindowVisible(window) && !IsIconic(window); }
+unsigned long paper_unread(void) { return paper_visible() ? 0 : roll->unread; }
 static void feed_position(int offset)
 {
     RECT r;
@@ -36,6 +60,8 @@ static void feed_position(int offset)
 }
 void feed_tick(DWORD now)
 {
+    if (scan.source)
+        find_tick();
     if (feed_offset) {
         DWORD age = now - feed_started;
         feed_position(animations && roll->follow && age < 144 && GetCapture() != edit
@@ -92,6 +118,8 @@ static void append(const char *s)
     }
     strcpy(roll->tail[roll->count % ROWS], s);
     roll->count++;
+    if (!paper_visible())
+        roll->unread++;
 }
 int print_event(const struct ural1_event *ev)
 {
@@ -150,6 +178,10 @@ static void clear_roll(void)
         DeleteFile(roll->archive_path);
     }
     roll->archive = NULL;
+    if (scan.source == roll)
+        scan.source = NULL;
+    roll->query[0] = 0;
+    roll->unread = 0;
     roll->waiting = 0;
     roll->count = roll->page = roll->shown = roll->seen = 0;
     run.failed = 0;
@@ -170,7 +202,7 @@ static void caption(void)
     sprintf(title, "Page %lu of %lu   |   %s %u   |   %s   |   %s", roll->page + 1, last_page() + 1,
             run.cpu.count_groups ? "Groups" : "Counter", run.cpu.print_count, follow,
             roll->waiting ? "Save pending lines" : "[P] Perforated");
-    SetWindowText(footer, title);
+    SetWindowText(footer, scan.source == roll ? "Searching paper...   Esc cancels" : title);
     EnableWindow(prev_button, roll->page > 0);
     EnableWindow(next_button, roll->page < last_page());
     SendMessage(follow_button, BM_SETCHECK, roll->follow, 0);
@@ -212,10 +244,20 @@ static void stationery(HWND w, HDC dc)
             int k, mid = y + tm.tmHeight / 2;
             int edge = x + (side ? 17 : 7);
             if (row % 32 == 0 && row) {
+                SetRect(&area, x, y + 2, x + 24, y + 3);
+                FillRect(dc, &area, GetSysColorBrush(COLOR_3DHIGHLIGHT));
                 SetRect(&area, x, y + 1, x + 24, y + 2);
                 FillRect(dc, &area, GetSysColorBrush(COLOR_3DSHADOW));
             }
-            Ellipse(dc, edge - 3, mid - 3, edge + 4, mid + 4);
+            {
+                HGDIOBJ saved = SelectObject(dc, GetSysColorBrush(COLOR_3DSHADOW));
+                HGDIOBJ pen0 = SelectObject(dc, GetStockObject(NULL_PEN));
+                Ellipse(dc, edge - 4, mid - 4, edge + 5, mid + 5);
+                SelectObject(dc, GetSysColorBrush(COLOR_BTNFACE));
+                Ellipse(dc, edge - 3, mid - 2, edge + 4, mid + 4);
+                SelectObject(dc, pen0);
+                SelectObject(dc, saved);
+            }
             for (k = 0; k < tm.tmHeight - 2; k += 4) {
                 int seam = x + (side ? 10 : 14);
                 MoveToEx(dc, seam, y + k, NULL);
@@ -292,6 +334,139 @@ static void refresh(void)
     painting = 0;
     roll->shown = roll->count;
 }
+int paper_jump(unsigned long page)
+{
+    if (!window || !page || page > last_page() + 1)
+        return 0;
+    scan.source = NULL;
+    roll->follow = 0;
+    roll->page = page - 1;
+    feed_position(0);
+    refresh();
+    return 1;
+}
+void paper_find(const char *query, int reverse)
+{
+    DWORD sel;
+    if (!window || !query || !*query || strlen(query) >= COLS)
+        return;
+    sel = SendMessage(edit, EM_GETSEL, 0, 0);
+    if (query != roll->query)
+        strcpy(roll->query, query);
+    strcpy(scan.key, query);
+    CharUpper(scan.key);
+    scan.source = roll;
+    scan.reverse = reverse;
+    scan.start = scan.page = roll->page;
+    scan.offset = reverse ? LOWORD(sel) : HIWORD(sel);
+    scan.count = roll->count;
+    scan.wrapped = 0;
+    caption();
+}
+static void find_tick(void)
+{
+    Row rows[ROWS];
+    unsigned long last = scan.count ? (scan.count - 1) / ROWS : 0;
+    int len = strlen(scan.key), row, n, at = 0, match = -1;
+    if (roll != scan.source || !paper_visible()) {
+        scan.source = NULL;
+        return;
+    }
+    n = read_page(scan.page, rows);
+    if (n < 0) {
+        scan.source = NULL;
+        SetWindowText(footer, "Cannot read the printer archive.");
+        return;
+    }
+    n = min((unsigned)n, scan.count - scan.page * ROWS);
+    for (row = 0; row < n; row++) {
+        char *line = rows[row], *p;
+        CharUpper(line);
+        for (p = line; (p = strstr(p, scan.key)) != NULL; p++) {
+            int pos = at + (p - line);
+            if (scan.page == scan.start) {
+                int first = scan.reverse ? pos + len <= scan.offset : pos >= scan.offset;
+                if (first == scan.wrapped)
+                    continue;
+            }
+            match = pos;
+            if (!scan.reverse)
+                break;
+        }
+        if (match >= 0 && !scan.reverse)
+            break;
+        at += strlen(line) + 2;
+    }
+    if (match >= 0) {
+        paper_jump(scan.page + 1);
+        SendMessage(edit, EM_SETSEL, match, match + len);
+        SendMessage(edit, EM_SCROLLCARET, 0, 0);
+        InvalidateRect(window, NULL, FALSE);
+        return;
+    }
+    if (scan.wrapped && scan.page == scan.start) {
+        scan.source = NULL;
+        SetWindowText(footer, "No match on this roll.   Ctrl+F searches again.");
+        return;
+    }
+    if (scan.reverse) {
+        if (!scan.page) {
+            scan.wrapped = 1;
+            scan.page = last;
+        } else
+            scan.page--;
+    } else if (scan.page == last) {
+        scan.page = 0;
+        scan.wrapped = 1;
+    } else
+        scan.page++;
+}
+static BOOL CALLBACK prompt(HWND w, UINT msg, WPARAM wp, LPARAM lp)
+{
+    static int jump;
+    char text[96];
+    if (msg == WM_INITDIALOG) {
+        jump = (int)lp;
+        SendDlgItemMessage(w, 72, EM_LIMITTEXT, COLS - 1, 0);
+        if (jump) {
+            SetWindowText(w, "Go to page");
+            SetDlgItemText(w, IDOK, "Go");
+            sprintf(text, "&Page (1 to %lu)", last_page() + 1);
+            SetDlgItemText(w, 71, text);
+            sprintf(text, "%lu", roll->page + 1);
+            SetDlgItemText(w, 72, text);
+        } else
+            SetDlgItemText(w, 72, roll->query);
+        /* Win95 can defer the first show until idle while the desk is
+           continuously repainting. Make the modal prompt visible now. */
+        ShowWindow(w, SW_SHOW);
+        UpdateWindow(w);
+        return TRUE;
+    }
+    if (msg == WM_COMMAND && LOWORD(wp) == IDCANCEL) {
+        EndDialog(w, 0);
+        return TRUE;
+    }
+    if (msg == WM_COMMAND && LOWORD(wp) == IDOK) {
+        GetDlgItemText(w, 72, text, sizeof text);
+        if (jump) {
+            if (!*text || strspn(text, "0123456789") != strlen(text) ||
+                !paper_jump(strtoul(text, NULL, 10))) {
+                SetDlgItemText(w, 71, "Enter a page number within this roll.");
+                SendDlgItemMessage(w, 72, EM_SETSEL, 0, -1);
+                SetFocus(GetDlgItem(w, 72));
+                return TRUE;
+            }
+        } else {
+            if (!*text)
+                return TRUE;
+            paper_find(text, 0);
+        }
+        EndDialog(w, 1);
+        return TRUE;
+    }
+    return FALSE;
+}
 static LRESULT CALLBACK paper_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
 {
     char name[MAX_PATH] = "paper.txt";
@@ -309,6 +484,7 @@ static LRESULT CALLBACK paper_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         ((MINMAXINFO *)lp)->ptMinTrackSize.y = 164;
         return 0;
     case WM_CLOSE:
+        scan.source = NULL;
         ShowWindow(w, SW_HIDE);
         return 0;
     case WM_CTLCOLORSTATIC:
@@ -337,7 +513,21 @@ static LRESULT CALLBACK paper_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
             }
             return 0;
         }
+        scan.source = NULL;
         switch (LOWORD(wp)) {
+        case FIND_NEXT:
+        case FIND_BACK:
+            if (*roll->query) {
+                paper_find(roll->query, LOWORD(wp) == FIND_BACK);
+                return 0;
+            }
+            /* Ask for the initial query. */
+        case PAPER_FIND:
+        case GOTO_PAGE:
+            DialogBoxParam(GetModuleHandle(NULL), MAKEINTRESOURCE(70), w, prompt,
+                           LOWORD(wp) == GOTO_PAGE);
+            SetFocus(edit);
+            return 0;
         case TEAR:
             if (roll->count && MessageBox(w, "Clear all paper, including earlier pages?",
                                           "Tear off", MB_YESNO | MB_ICONQUESTION) != IDYES)
@@ -414,10 +604,15 @@ void print_view(int open)
         AppendMenu(file, MF_STRING, COPY_LINE, "&Copy selection or page");
         AppendMenu(file, MF_STRING, SAVE_PAPER, "&Save all as text...");
         AppendMenu(file, MF_STRING, TEAR, "&Tear off paper...");
+        AppendMenu(view, MF_STRING, PAPER_FIND, "&Find...\tCtrl+F");
+        AppendMenu(view, MF_STRING, FIND_NEXT, "Find &next\tF3");
+        AppendMenu(view, MF_STRING, FIND_BACK, "Find &previous\tShift+F3");
+        AppendMenu(view, MF_STRING, GOTO_PAGE, "&Go to page...\tCtrl+G");
+        AppendMenu(view, MF_SEPARATOR, 0, NULL);
         AppendMenu(view, MF_STRING, FOLLOW, "F&ollow");
-        AppendMenu(view, MF_STRING, FIRST_PAGE, "&First page");
-        AppendMenu(view, MF_STRING, PREVIOUS_PAGE, "&Previous page");
-        AppendMenu(view, MF_STRING, NEXT_PAGE, "&Next page");
+        AppendMenu(view, MF_STRING, FIRST_PAGE, "F&irst page");
+        AppendMenu(view, MF_STRING, PREVIOUS_PAGE, "P&revious page");
+        AppendMenu(view, MF_STRING, NEXT_PAGE, "Ne&xt page");
         AppendMenu(view, MF_STRING, LAST_PAGE, "&Last page");
         AppendMenu(bar, MF_POPUP, (UINT)file, "&Paper");
         AppendMenu(bar, MF_POPUP, (UINT)view, "&View");
@@ -451,6 +646,8 @@ void print_view(int open)
     }
     if (!window)
         return;
+    if (paper_visible())
+        roll->unread = 0;
     /* Pause before a refresh can discard the selection, including across
        a 256-line boundary or during a mouse drag. */
     if (displayed == roll && roll->follow && IsWindowVisible(window) && !painting) {
@@ -461,6 +658,8 @@ void print_view(int open)
             caption();
         }
     }
+    if (scan.source == roll && !open)
+        return;
     if (!roll->follow)
         feed_position(0);
     else if (!open && animations && roll->count > roll->shown && IsWindowVisible(window) &&
@@ -479,6 +678,7 @@ void print_view(int open)
     previous = run.cpu.print_count;
     groups = run.cpu.count_groups;
     if (open && open != PREPARE_VIEW) {
+        roll->unread = 0;
         if (!IsWindowVisible(window) || IsIconic(window))
             ShowWindow(window, automatic && view_show(V_PAPER) != SW_SHOWMAXIMIZED
                                    ? SW_SHOWNOACTIVATE
@@ -502,6 +702,7 @@ void tools_close(void)
 void switch_paper(int restore)
 {
     int failed = run.failed;
+    scan.source = NULL;
     if (roll == &operator_roll)
         saved_visible = window && IsWindowVisible(window);
     else
@@ -603,7 +804,23 @@ int paper_message(MSG *msg)
 {
     if (!window || (msg->hwnd != window && GetParent(msg->hwnd) != window))
         return 0;
+    if (msg->message == WM_KEYDOWN) {
+        int ctrl = GetKeyState(VK_CONTROL) < 0;
+        int id = ctrl && msg->wParam == 'F'   ? PAPER_FIND
+                 : ctrl && msg->wParam == 'G' ? GOTO_PAGE
+                 : msg->wParam == VK_F3       ? (GetKeyState(VK_SHIFT) < 0 ? FIND_BACK : FIND_NEXT)
+                                              : 0;
+        if (id) {
+            SendMessage(window, WM_COMMAND, id, 0);
+            return 1;
+        }
+    }
     if (msg->message == WM_KEYDOWN && msg->wParam == VK_ESCAPE) {
+        if (scan.source) {
+            scan.source = NULL;
+            caption();
+            return 1;
+        }
         ShowWindow(window, SW_HIDE);
         return 1;
     }

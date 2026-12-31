@@ -47,6 +47,19 @@ static void place(HWND c, int x, int y, int w, int h)
 {
     MoveWindow(c, x, y, max(1, w), max(1, h), TRUE);
 }
+static void grouped(char *s, uint64_t value, int digits)
+{
+    char raw[16];
+    int i;
+    octal(raw, value, digits);
+    for (i = 0; i < digits; i++) {
+        if (i && (digits - i) % 3 == 0)
+            *s++ = ' ';
+        *s++ = raw[i];
+    }
+    *s = 0;
+}
+static int fixed_width = 8, line_height = 16;
 static void arrange(void)
 {
     RECT r;
@@ -54,16 +67,35 @@ static void arrange(void)
     GetClientRect(win, &r);
     w = r.right;
     h = r.bottom;
-    compact = narrow = w < 625;
-    SendMessage(W(GRID), LB_SETHORIZONTALEXTENT, tab == TRACE ? 610 : compact ? 355 : 480, 0);
+    {
+        HDC dc = GetDC(win);
+        TEXTMETRIC tm;
+        HGDIOBJ font = SelectObject(dc, GetStockObject(ANSI_FIXED_FONT));
+        GetTextMetrics(dc, &tm);
+        fixed_width = tm.tmAveCharWidth;
+        line_height = tm.tmHeight + 3;
+        SelectObject(dc, font);
+        ReleaseDC(win, dc);
+    }
+    compact = narrow = w < max(625, 76 * fixed_width + 40);
+    SendMessage(W(GRID), LB_SETHORIZONTALEXTENT,
+                (tab == TRACE ? (compact ? 42 : 73)
+                 : compact    ? 43
+                              : 53) *
+                        fixed_width +
+                    5,
+                0);
     bottom = compact ? 145 : 96;
-    y = expanded && tab != TRACE ? (compact ? 190 : 151) : (compact ? 109 : 76);
+    y = expanded && tab != TRACE ? (compact ? 190 : 151) : (compact ? 104 : 80);
     place(regbox, 12, 7, w - 24, y - 9);
     for (i = DRUM; i <= DETAIL; i++)
         place(W(i), 8 + (i - DRUM) * min(108, (w - 16) / 4), y, min(108, (w - 16) / 4) - 4, 25);
     place(header, 11, y + 30, w - 22, 18);
-    place(W(GRID), 8, y + 50, w - 16, h - y - bottom - 55 - (tab == TRACE ? 72 : 0));
-    place(trace_info, 12, h - bottom - 73, w - 24, 72);
+    {
+        int compare = line_height * (compact ? 5 : 4) + 8;
+        place(W(GRID), 8, y + 50, w - 16, h - y - bottom - 55 - (tab == TRACE ? compare : 0));
+        place(trace_info, 12, h - bottom - compare - 1, w - 24, compare);
+    }
     ShowWindow(trace_info, tab == TRACE ? SW_SHOW : SW_HIDE);
     place(footer, 11, h - bottom, w - 22, compact ? 36 : 20);
     for (i = ADDR; i < END_ID; i++)
@@ -168,13 +200,19 @@ static void draw_item(DRAWITEMSTRUCT *d)
         Entry *e = history(n);
         char cmd[40];
         decode(cmd, e->cmd);
-        sprintf(line, "%8u %04o %06o %-12s %5u %9lu %7lu %s", e->seq, e->pc, e->cmd, cmd, e->tacts,
-                (unsigned long)(e->start / 1000000), (unsigned long)((e->end - e->start) / 1000000),
-                e->stop     ? "Stop"
-                : e->writes ? "Write"
-                : e->output ? "Output"
-                : e->device ? "Tape"
-                            : "");
+        {
+            const char *event = e->stop     ? stop_label(e->stop)
+                                : e->writes ? "Write"
+                                : e->output ? "Output"
+                                : e->device ? "Tape"
+                                            : "";
+            if (narrow)
+                sprintf(line, "%04o %06o %-12s %.16s", e->pc, e->cmd, cmd, event);
+            else
+                sprintf(line, "%7u %04o %06o %-12s %5u %9lu %7lu %.15s", e->seq, e->pc, e->cmd, cmd,
+                        e->tacts, (unsigned long)(e->start / 1000000),
+                        (unsigned long)((e->end - e->start) / 1000000), event);
+        }
     } else if (narrow && tab == DRUM) {
         char cmd[40], pair[20] = "";
         decode(cmd, machine->drum[n]);
@@ -257,7 +295,8 @@ static void field(HDC dc, int col, int digits, int bits, uint64_t before, uint64
     uint64_t delta = before ^ after;
     int i, k;
     for (i = digits - 1; i >= 0; i--, delta >>= bits) {
-        int x = (col + i) * width;
+        int gap = bits == 3 && digits > 4 ? (digits - 1) / 3 - (digits - 1 - i) / 3 : 0;
+        int x = (col + i + gap) * width;
         RECT r;
         if (!(delta & ((1 << bits) - 1)))
             continue;
@@ -299,15 +338,22 @@ static void draw_comparison(DRAWITEMSTRUCT *item)
     }
     for (i = 0; i < 2; i++) {
         Sample *sample = i ? &e->after : &e->before;
-        char a[16], b[16];
-        octal(a, sample->s, 13);
-        octal(b, sample->r, 12);
-        sprintf(text,
-                item->rcItem.right < 60 * width ? "%-7sS%s R%s F%04o X%02X"
-                                                : "%-8sS %s   R %s   F %04o   Flags %02X",
-                i ? "After" : "Before", a, b, sample->f, sample->flags);
+        char a[20], b[20];
+        grouped(a, sample->s, 13);
+        grouped(b, sample->r, 12);
+        sprintf(text, "%-7sS %s R %s", i ? "After" : "Before", a, b);
+        if (!narrow)
+            sprintf(text + strlen(text), "  F %04o  Flags %02X", sample->f, sample->flags);
         TextOut(dc, 0, i * step, text, strlen(text));
     }
+    if (narrow) {
+        sprintf(text, "F %04o > %04o    Flags %02X > %02X", e->before.f, e->after.f,
+                e->before.flags, e->after.flags);
+        TextOut(dc, 0, 2 * step + 4, text, strlen(text));
+    }
+    sprintf(text, "#%u  %u tact%s  %lu ms  +%lu ms", e->seq, e->tacts, e->tacts == 1 ? "" : "s",
+            (unsigned long)(e->start / 1000000), (unsigned long)((e->end - e->start) / 1000000));
+    TextOut(dc, 0, (narrow ? 3 : 2) * step + 4, text, strlen(text));
     *p = 0;
     if (e->writes)
         p += sprintf(p, "Write %04o-%04o   ", e->first, e->last);
@@ -322,18 +368,16 @@ static void draw_comparison(DRAWITEMSTRUCT *item)
     if (e->idle)
         p += sprintf(p, "%s   ", e->idle == URAL1_IDLE_SKIP ? "Skip" : "Retry");
     if (e->stop)
-        p += sprintf(p, "Stop %u   ", e->stop);
+        p += sprintf(p, "%s   ", stop_label(e->stop));
     if (e->stage)
         strcpy(p, e->stage == 1 ? "Translation" : "Execution");
-    TextOut(dc, 0, step * 2 + 4, text, strlen(text));
-    field(dc, item->rcItem.right < 60 * width ? 8 : 10, 13, 3, e->before.s, e->after.s, width,
-          step);
-    field(dc, item->rcItem.right < 60 * width ? 23 : 28, 12, 3, e->before.r, e->after.r, width,
-          step);
-    field(dc, item->rcItem.right < 60 * width ? 37 : 45, 4, 3, e->before.f, e->after.f, width,
-          step);
-    field(dc, item->rcItem.right < 60 * width ? 43 : 58, 2, 4, e->before.flags, e->after.flags,
-          width, step);
+    TextOut(dc, 0, (narrow ? 4 : 3) * step + 4, text, strlen(text));
+    field(dc, 9, 13, 3, e->before.s, e->after.s, width, step);
+    field(dc, 29, 12, 3, e->before.r, e->after.r, width, step);
+    if (!narrow) {
+        field(dc, 48, 4, 3, e->before.f, e->after.f, width, step);
+        field(dc, 60, 2, 4, e->before.flags, e->after.flags, width, step);
+    }
     SelectObject(dc, font);
 }
 static void trace_selection(void)
@@ -352,9 +396,9 @@ static void update_view(void)
     int i;
     struct ural1 *m = machine;
     Entry *e = &dbg->current;
-    char s[768], a[16], b[16], cmd[32], *p;
-    octal(a, m->s, 13);
-    octal(b, m->r, 12);
+    char s[768], a[20], b[20], cmd[32], *p;
+    grouped(a, m->s, 13);
+    grouped(b, m->r, 12);
     decode(cmd, m->command);
     p = s +
         sprintf(
@@ -366,7 +410,7 @@ static void update_view(void)
             reason());
     if (narrow)
         p = s + sprintf(s,
-                        "PC %04o   %06o   %s   Drum %06o\r\nS %s   R %s   F %04o\r\nPhi %u Omega "
+                        "PC %04o   %06o   %s   Drum %06o\r\nS %s  R %s  F %04o\r\nPhi %u Omega "
                         "%u Latch %u Index %u Decoder %02o\r\nPhase %u Idle %u   %lu ms   %s",
                         m->pc, m->command, cmd, m->drum[m->pc], a, b, m->f, m->phi, m->omega,
                         m->phi_latch, m->indexing, m->decoder, m->phase, m->idle,
@@ -399,12 +443,12 @@ static void update_view(void)
     set_label(regbox, s);
     set_label(header, tab == DRUM ? "Flags Address   Octal     Instruction     Full word"
                       : tab == TRACE
-                          ? "     No. PC   Word   Instruction  Tacts  Start ms  +ms     Event"
+                          ? "    No. PC   Word   Instruction  Tacts  Start ms     +ms Event"
                           : " Enabled   Type       Address (octal)");
     if (narrow && tab == DRUM)
         set_label(header, "Mark Addr Octal  Instruction  Full word");
     if (narrow && tab == TRACE)
-        set_label(header, "     No. PC   Word   Instruction  Tacts  Time");
+        set_label(header, "PC   Word   Instruction  Event");
     if (tab == DRUM)
         strcpy(s, "> PC   B Execute   W Write   * Changed    Octal address or range");
     else if (tab == TRACE)
@@ -631,7 +675,7 @@ static LRESULT CALLBACK inspect_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         }
         break;
     case WM_MEASUREITEM:
-        ((MEASUREITEMSTRUCT *)lp)->itemHeight = 18;
+        ((MEASUREITEMSTRUCT *)lp)->itemHeight = max(18, line_height);
         return 1;
     case WM_DRAWITEM:
         if (((DRAWITEMSTRUCT *)lp)->hwndItem == trace_info)

@@ -20,6 +20,16 @@ keeps the debugger visible when a job prints. Select Trace for the
 
 ![Operator workspace with a paused transfer](operator.png)
 
+Press **Ctrl+2** for Operator. Move the pointer off the desk for the
+[register overview](detail.png). Compare the [current entry column](draft.png)
+with a [pinned start button](pinned.png). The [View menu](menu.png)
+shows help on the bottom line as you move through its commands.
+
+The [resized tape window](resized.png) keeps both loops and their controls
+in view. Open the printer with **Ctrl+P**, then [search for 3200](find.png)
+with **Ctrl+F**. The [selected match](found.png) stays in place while
+the machine continues printing.
+
 The [recording indicator](recording.png) marks a write to magnetic
 tape. The [playback example](playback.png) uses that recording
 and leaves both results visible on the paper.
@@ -103,6 +113,7 @@ The English Windows 95 guest at 1024 × 768 uses 256 colors. Open the
 ![Windows 95 at 1024 × 768](win95-1024.png)
 
 The same executable also runs at 640 × 480 with 16 colors.
+[Go to page](win95-page.png) is open here after a search for `3200`.
 The compact status bar keeps the stop reason, speed, address, sum and
 elapsed time together. The smallest view omits several captions.
 

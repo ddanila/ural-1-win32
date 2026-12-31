@@ -105,7 +105,7 @@ void views_init(void)
 }
 static void position(int id, int restore)
 {
-    static const int mw[] = {600, 424, 534, 600, 600, 424}, mh[] = {400, 164, 310, 300, 300, 390};
+    static const int mw[] = {600, 424, 424, 600, 600, 424}, mh[] = {400, 164, 398, 300, 300, 440};
     RECT area, r = defaults[id];
     int x = r.left, y = r.top, w = r.right - x, h = r.bottom - y, m = id == V_DESK;
     char buf[100], extra;
@@ -116,11 +116,9 @@ static void position(int id, int restore)
             d >= mh[id] && e <= 1) {
             x = a;
             y = b;
-            if (id != V_DRIVES) {
-                w = c;
-                h = d;
-                m = e;
-            }
+            w = c;
+            h = d;
+            m = id != V_DRIVES && e;
         }
     }
     if (!SystemParametersInfo(SPI_GETWORKAREA, 0, &area, 0))

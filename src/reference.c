@@ -16,7 +16,8 @@ static const struct {
     {"Printer and paper",
      "Ctrl+P opens the roll. The arrow marks the newest line. [P] and three bars mark perforation. "
      "Select text or scroll to pause following. The footer counts new lines. View > Last page "
-     "resumes it.\r\n\r\nCopy takes the selection or "
+     "resumes it. Ctrl+F finds text, F3 repeats, Shift+F3 searches backwards and Ctrl+G opens a "
+     "page.\r\n\r\nCopy takes the selection or "
      "current page. Save all writes the entire roll including pending lines. Tear off clears it.",
      PRINT_SUM},
     {"Tape drives",
@@ -56,7 +57,8 @@ static const struct {
     {"Keyboard entry",
      "While stopped, Ctrl+K types a command and Ctrl+N types a number. Use 0-7, arrows, Backspace "
      "and Delete. Use + or - for the number sign. Blank columns are zero. Enter transfers, Esc "
-     "cancels.\r\n\r\nSelect one octal digit per column, left to right. The left bank enters "
+     "cancels. Ctrl+C copies the draft. Ctrl+V fills it with one octal value.\r\n\r\nSelect one "
+     "octal digit per column, left to right. The left bank enters "
      "commands and the "
      "right enters numbers. The upper side key releases the bank and the lower transfers it. Try "
      "221345 on the command bank, transfer, then F7.",
@@ -69,7 +71,9 @@ static const struct {
     {"Workspace arrangements",
      "View > Workspace places the console beside the printer and tape drives (Operator) or "
      "the debugger (Research). You need 1024 x 640 usable pixels. Rearrange restores the tiles. "
-     "Console returns to your floating windows. Ctrl+P opens paper in Research.",
+     "Ctrl+1 restores floating windows. Ctrl+2 selects Operator and Ctrl+3 Research.\r\n\r\nView > "
+     "Instrument detail uses spare space in fit mode. Right-click a control or lamp to pin its "
+     "detail. Right-click again to unpin.",
      PRINT_SUM},
     {"Hints and lessons",
      "View > Control hints shows English explanations after a short hover. F2 hides hints "

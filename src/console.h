@@ -61,6 +61,7 @@ typedef struct {
     int pressed;
     int hour, minute, second, watch, volts, selector[2];
 } ConsoleState;
+void instrument_detail(HDC target, RECT area, const ConsoleState *state, int item, int column);
 void detail_view(HDC target, const RECT *area, int width, int x, int y, const ConsoleState *state,
                  int id);
 void draw_console(HDC dc, int width, int left, int top, const ConsoleState *state);

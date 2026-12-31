@@ -61,6 +61,13 @@ static void operator_tools(HWND w)
     memcpy(signals, lenses, sizeof lenses);
     for (i = 0; i < CONTROLS + LAMPS; i += 13)
         illustration(thumb, i, 280, 120, &next, "РЕГИСТР");
+    {
+        RECT box = {0, 0, 280, 120};
+        instrument_detail(thumb, box, &next, -1, 0);
+        instrument_detail(thumb, box, &next, INITIAL, 0);
+        instrument_detail(thumb, box, &next, CONTROLS + PC, 0);
+        instrument_detail(thumb, box, &next, 32, 1);
+    }
     if (memcmp(before, hits, sizeof hits) || memcmp(signals, lenses, sizeof lenses))
         errors++;
     SelectObject(thumb, original);
@@ -148,6 +155,19 @@ static void manual_entry(HWND w)
     command(w, FIT);
     UpdateWindow(w);
     command(w, TYPE_COMMAND);
+    if (!paste_value("221 345") || strcmp(draft.digits, "221345") || paste_value("-1") ||
+        paste_value("1234567") || paste_value("123456 765432") || paste_value("1 2") ||
+        paste_value("89") || paste_value("1\r\n2") || strcmp(draft.digits, "221345") ||
+        run.cpu.command)
+        errors++;
+    clipboard_entry(w, 0);
+    edit_bank(w, VK_ESCAPE, 0);
+    command(w, TYPE_COMMAND);
+    clipboard_entry(w, 1);
+    if (strcmp(draft.digits, "221345") || run.cpu.command)
+        errors++;
+    edit_bank(w, VK_ESCAPE, 0);
+    command(w, TYPE_COMMAND);
     for (q = "22891346"; *q; q++)
         edit_bank(w, *q, 0);
     if (strcmp(draft.digits, "221346") || run.cpu.command)
@@ -169,6 +189,12 @@ static void manual_entry(HWND w)
     edit_bank(w, VK_ESCAPE, 0);
     if (memcmp(saved, run.panel.key, sizeof saved))
         errors++;
+    command(w, TYPE_NUMBER);
+    if (!paste_value("-3") || draft.sign != SIGN_MINUS || strcmp(draft.digits, "000000000003") ||
+        !paste_value("0 123 456 701 234") || paste_value("1123456701234") ||
+        paste_value("12\n34") || paste_value("+") || strcmp(draft.digits, "123456701234"))
+        errors++;
+    edit_bank(w, VK_ESCAPE, 0);
     command(w, TYPE_NUMBER);
     edit_bank(w, VK_SUBTRACT, 0);
     edit_bank(w, VK_LEFT, 0);
@@ -244,6 +270,49 @@ static void paper_selection(HWND w)
     if (!SendMessage(follow, BM_GETCHECK, 0, 0) || SendMessage(box, EM_GETLINECOUNT, 0, 0) != 2)
         errors++;
     ShowWindow(paper, SW_HIDE);
+    for (i = 257; i < 819; i++) {
+        ev.value = i == 512 ? 07654321 : 0;
+        if (!print_event(&ev))
+            errors++;
+    }
+    if (paper_unread() != 562)
+        errors++;
+    print_view(1);
+    if (paper_unread() || paper_jump(0) || paper_jump(5) || !paper_jump(1))
+        errors++;
+    paper_find("7654321", 0);
+    feed_tick(0);
+    ev.value = 01234;
+    print_event(&ev);
+    print_view(0);
+    for (i = 0; i < 6; i++)
+        feed_tick(0);
+    range = SendMessage(box, EM_GETSEL, 0, 0);
+    if (LOWORD(range) != 9 || HIWORD(range) != 16 || SendMessage(follow, BM_GETCHECK, 0, 0))
+        errors++;
+    paper_find("[p]", 1);
+    feed_tick(0);
+    range = SendMessage(box, EM_GETSEL, 0, 0);
+    if (LOWORD(range) != 0 || HIWORD(range) != 3)
+        errors++;
+    paper_find("absent", 0);
+    for (i = 0; i < 6; i++)
+        feed_tick(0);
+    if (range != (DWORD)SendMessage(box, EM_GETSEL, 0, 0))
+        errors++;
+    paper_find("1234", 1);
+    for (i = 0; i < 6; i++)
+        feed_tick(0);
+    range = SendMessage(box, EM_GETSEL, 0, 0);
+    if (LOWORD(range) != 51 * 18 + 12 || HIWORD(range) != 51 * 18 + 16)
+        errors++;
+    paper_find("7654321", 0);
+    for (i = 0; i < 6; i++)
+        feed_tick(0);
+    range = SendMessage(box, EM_GETSEL, 0, 0);
+    if (LOWORD(range) != 9 || HIWORD(range) != 16)
+        errors++;
+    ShowWindow(paper, SW_HIDE);
     SetFocus(w);
 }
 static void workspace_test(HWND w)
@@ -258,6 +327,25 @@ static void workspace_test(HWND w)
         if (workspace)
             errors++;
         return;
+    }
+    UpdateWindow(w);
+    if (!detail_height || detail_height < 140)
+        errors++;
+    {
+        int size = extent[0];
+        pinned = INITIAL;
+        command(w, INSTRUMENT);
+        if (detail_height || extent[0] != size)
+            errors++;
+        command(w, INSTRUMENT);
+        UpdateWindow(w);
+        if (detail_item != INITIAL || extent[0] != size)
+            errors++;
+        command(w, ACTUAL);
+        if (detail_height)
+            errors++;
+        command(w, FIT);
+        pinned = -1;
     }
     drives = FindWindow("TapeView", NULL);
     GetWindowRect(w, &desk);

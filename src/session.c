@@ -17,19 +17,23 @@ void message(const char *s)
     lstrcpyn(run.note, s, sizeof run.note);
     run.notice_ms = GetTickCount();
 }
-const char *reason(void)
+const char *stop_label(unsigned stop)
 {
     static const char *stops[] = {
         "Running",    "Halt",         "Overflow",       "Unsupported instruction or range",
         "Stopped",    "Address stop", "Tape interlock", "Write protected",
         "Media error"};
+    return stop < sizeof(stops) / sizeof(stops[0]) ? stops[stop] : "Unknown stop";
+}
+const char *reason(void)
+{
     if (*dbg->hit && m->stop == URAL1_PAUSED && run.power == 4 && !run.failed)
         return dbg->hit;
     if (run.power < 4)
         return run.power == 2 ? "Heating" : run.power == 3 ? "Bias ready" : "Power off";
     if (run.failed)
         return "Printer storage error";
-    return stops[m->stop];
+    return stop_label(m->stop);
 }
 void rebase(DWORD now)
 {

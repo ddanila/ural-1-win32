@@ -11,6 +11,7 @@ static HPEN quiet, normal_pen;
 static POINT lamps[LAMPS], centers[CONTROLS + LAMPS];
 static HBRUSH shades[3], rim;
 static int guide_detail;
+static const RECT *detail_clip;
 static int px(int n);
 static void hit(int id, int x, int y, int rx, int ry)
 {
@@ -149,6 +150,9 @@ static void label(int x, int y, int h, int pitch, const char *s)
     }
     left = X(x) - ((n - 1) * step + width) / 2;
     top = Y(y) + (ht - height) / 2;
+    if (detail_clip && (top > detail_clip->bottom + 4 || top + height + 4 < detail_clip->top ||
+                        left > detail_clip->right + 4 || left + n * step + 4 < detail_clip->left))
+        return;
     CHECK_LABEL(left, top, (n - 1) * step + width, height, s);
     for (i = 0; i < n; i++) {
         const Letter *g = letter(readchar(&s));
@@ -766,6 +770,28 @@ static void desk(void)
     transport();
     right_side();
 }
+static void create_palette(int low)
+{
+    paper = CreateSolidBrush(low ? RGB(255, 255, 255) : RGB(252, 249, 235));
+    ink = CreateSolidBrush(low ? RGB(0, 0, 0) : RGB(23, 26, 25));
+    glass = CreateSolidBrush(low ? RGB(255, 255, 255) : RGB(240, 237, 221));
+    lit = CreateSolidBrush(low ? RGB(255, 255, 0) : RGB(246, 164, 50));
+    rim = CreateSolidBrush(low ? RGB(128, 128, 0) : RGB(178, 88, 16));
+    shades[0] = CreateSolidBrush(low ? RGB(192, 192, 192) : RGB(251, 222, 168));
+    shades[1] = CreateSolidBrush(low ? RGB(128, 128, 0) : RGB(251, 199, 112));
+    shades[2] = CreateSolidBrush(low ? RGB(255, 128, 0) : RGB(250, 179, 73));
+}
+static void free_palette(void)
+{
+    DeleteObject(paper);
+    DeleteObject(ink);
+    DeleteObject(lit);
+    DeleteObject(rim);
+    DeleteObject(glass);
+    DeleteObject(shades[0]);
+    DeleteObject(shades[1]);
+    DeleteObject(shades[2]);
+}
 static void render(HDC target, int width, int left, int top, const ConsoleState *s,
                    const ConsoleState *prev)
 {
@@ -778,14 +804,7 @@ static void render(HDC target, int width, int left, int top, const ConsoleState 
     dx = left;
     dy = top;
     display_state = s;
-    paper = CreateSolidBrush(low ? RGB(255, 255, 255) : RGB(252, 249, 235));
-    ink = CreateSolidBrush(low ? RGB(0, 0, 0) : RGB(23, 26, 25));
-    glass = CreateSolidBrush(low ? RGB(255, 255, 255) : RGB(240, 237, 221));
-    lit = CreateSolidBrush(low ? RGB(255, 255, 0) : RGB(246, 164, 50));
-    rim = CreateSolidBrush(low ? RGB(128, 128, 0) : RGB(178, 88, 16));
-    shades[0] = CreateSolidBrush(low ? RGB(192, 192, 192) : RGB(251, 222, 168));
-    shades[1] = CreateSolidBrush(low ? RGB(128, 128, 0) : RGB(251, 199, 112));
-    shades[2] = CreateSolidBrush(low ? RGB(255, 128, 0) : RGB(250, 179, 73));
+    create_palette(low);
     pen = CreatePen(PS_SOLID, max(1, px(1)), RGB(23, 26, 25));
     normal_pen = pen;
     quiet = CreatePen(PS_SOLID, max(1, px(1)), low ? RGB(128, 128, 128) : RGB(130, 131, 122));
@@ -805,22 +824,19 @@ static void render(HDC target, int width, int left, int top, const ConsoleState 
             SetRect(&sheet, dx, dy, dx + width, dy + px(HEIGHT));
             FillRect(dc, &sheet, paper);
         }
-        panel();
+        /* Skip the other half of the console in close-ups. The main view
+           always traverses both halves to populate the hit rectangles. */
+        if (!detail_clip || dy + px(560) >= detail_clip->top)
+            panel();
         dy += px(514);
-        desk();
+        if (!detail_clip || dy <= detail_clip->bottom)
+            desk();
     }
     SelectObject(dc, oldbrush);
     SelectObject(dc, oldpen);
     DeleteObject(quiet);
     DeleteObject(pen);
-    DeleteObject(paper);
-    DeleteObject(ink);
-    DeleteObject(lit);
-    DeleteObject(rim);
-    DeleteObject(glass);
-    DeleteObject(shades[0]);
-    DeleteObject(shades[1]);
-    DeleteObject(shades[2]);
+    free_palette();
 }
 
 void draw_console(HDC target, int width, int left, int top, const ConsoleState *s)
@@ -848,9 +864,11 @@ void detail_view(HDC target, const RECT *area, int width, int x, int y, const Co
     memcpy(saved_lamps, lamps, sizeof lamps);
     IntersectClipRect(target, area->left, area->top, area->right, area->bottom);
     FillRect(target, area, GetStockObject(WHITE_BRUSH));
+    detail_clip = area;
     guide_detail = id >= 0;
     render(target, width, (area->left + area->right) / 2 - x, (area->top + area->bottom) / 2 - y,
            state, NULL);
+    detail_clip = NULL;
     guide_detail = 0;
     if (id >= 0) {
         r = id < CONTROLS ? hits[id] : lenses[id - CONTROLS];
@@ -863,6 +881,64 @@ void detail_view(HDC target, const RECT *area, int width, int x, int y, const Co
     memcpy(lamps, saved_lamps, sizeof lamps);
 }
 
+/* The idle strip shows both complete registers, grouped by octal digit.
+   Render the original glass and bezels without assigning any hit rectangles. */
+void instrument_detail(HDC target, RECT area, const ConsoleState *state, int item, int column)
+{
+    int w = area.right - area.left, h = area.bottom - area.top;
+    if (item < 0) {
+        int row, i, mid, step = min(26, (w - 28) / 41), save = SaveDC(target);
+
+        int low = GetDeviceCaps(target, BITSPIXEL) * GetDeviceCaps(target, PLANES) <= 8;
+        if (!save)
+            return;
+        dc = target;
+        display_state = state;
+        scale = WIDTH * step / 34;
+        dx = dy = 0;
+        create_palette(low);
+        FillRect(dc, &area, paper);
+        SelectObject(dc, GetStockObject(BLACK_PEN));
+        SelectObject(dc, paper);
+        mid = area.left + w / 2;
+        for (row = 0; row < 2; row++) {
+            int n = row ? 18 : 37, pitch = row ? min(32, step * 2) : step;
+            int length = (n - 1) * pitch + ((n - 1) / 3) * pitch / 3;
+            scale = WIDTH * pitch / 34;
+            dy = area.top + (row ? 3 : 1) * h / 4 + (row ? 1 : -5);
+            for (i = 0; i < n; i++) {
+                dx = mid + length / 2 - i * pitch - (i / 3) * pitch / 3;
+                socket_outline(0, 0);
+                lens_face(0, 0, (row ? COMMAND : SUM) + i);
+                if (h >= 136)
+                    number(0, 20, i + 1);
+            }
+        }
+        RestoreDC(dc, save);
+        free_palette();
+    } else {
+        int x = centers[item].x, y = centers[item].y, size = min(2 * WIDTH, h * WIDTH / 120);
+        RECT mark;
+        int cx, cy, radius;
+        if (item < SIGN_PLUS) {
+            y = 781;
+            size = min(WIDTH * 3 / 2, h * WIDTH / 174);
+        } else if (item >= CONTROLS)
+            size = min(WIDTH * 2, h * WIDTH / 83);
+        size = max(size, WIDTH * 2 / 3);
+        x = max(w * WIDTH / 2 / size, min(x, WIDTH - w * WIDTH / 2 / size));
+        detail_view(target, &area, size, x * size / WIDTH, y * size / WIDTH, state, -1);
+        cx = area.left + w / 2 + (centers[item].x - x) * size / WIDTH;
+        cy = area.top + h / 2 + (centers[item].y - y) * size / WIDTH;
+        radius = (item < SIGN_PLUS ? 11 : 21) * size / WIDTH;
+        SetRect(&mark, cx - radius, cy - radius, cx + radius + 1, cy + radius + 1);
+        if (column) {
+            mark.top = area.top + 2;
+            mark.bottom = area.bottom - 2;
+        }
+        FrameRect(target, &mark, GetSysColorBrush(COLOR_HIGHLIGHT));
+    }
+}
 void illustration(HDC target, int id, int width, int height, const ConsoleState *state,
                   const char *caption)
 {
