@@ -5,6 +5,21 @@ A native Windows 95 emulator with one working console drawn from Smolnikov’s
 [Danila’s Archive of Computing](https://ddanila.github.io/dac/ural-1.html?console=book).
 The executable contains the lettering, the drawing, six console programs and an offline software library.
 
+## Download
+
+[Latest release and checksums](https://github.com/ddanila/ural-1-win32/releases/latest)
+· [Change history](CHANGELOG.md)
+
+Extract **URAL1.ZIP** to a writable folder and run **URAL1.EXE**.
+The standalone application needs no installer. **README.TXT** opens in
+Windows 95 Notepad. **URAL1-DOCS.ZIP** contains this illustrated manual
+and the technical notes. For a source build, clone the repository with
+its submodule. The automatic GitHub source archives omit the shared core.
+
+Windows 95 at 1024 × 768 is recommended. A 640 × 480 desktop with
+16 colors works with a compact layout. Testing used Windows 95 under
+QEMU and Wine. A physical 386 without an FPU remains untested.
+
 **Open URAL1.EXE and press Shift+F5.** The machine starts powered with
 Division mounted. The printer opens automatically and prints `320000000000`.
 The machine halts at octal address `0016` after 19.820 seconds of machine time.
@@ -412,11 +427,18 @@ The only application file to copy is **build/URAL1.EXE**. Run it locally
 with `make run` under Wine32. `make clean` removes the entire build directory,
 including the downloaded tools and test prefix.
 
+## Package a release
+
+Set the release number in `VERSION` before building. Run `make dist`
+to create and verify `URAL1.ZIP`, `URAL1-DOCS.ZIP` and `SHA256SUMS`
+in `build/dist/`. To verify downloads on Linux, put all three files in
+one directory and run `sha256sum -c SHA256SUMS` there.
+
 ## Verification
 
 `make check` needs a C11 compiler, GNU objdump, Bash, Wine32, Xvfb, xauth, xdotool,
 ImageMagick (import) and Python Pillow. It uses a dedicated Wine prefix,
-compares core traces, tests operator actions and GDI resources, checks the PE imports and exercises the application
+checks the release archives and version resources, compares core traces, tests operator actions and GDI resources, checks the PE imports and exercises the application
 at 640 × 480, 800 × 600, 1024 × 768, 1280 × 960 and 1920 × 1080. Screenshots go in `build/`.
 
 ## Credits

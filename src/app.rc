@@ -6,6 +6,37 @@
 6 ICON "build/guide.ico"
 
 #include <windows.h>
+#include "build/version.h"
+
+1 VERSIONINFO
+FILEVERSION APP_NUMBERS
+PRODUCTVERSION APP_NUMBERS
+FILEFLAGSMASK 0x3fL
+FILEFLAGS 0
+FILEOS 0x00040004L
+FILETYPE 1
+FILESUBTYPE 0
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904E4"
+        BEGIN
+            VALUE "CompanyName", "Danila Sukharev"
+            VALUE "FileDescription", "Ural-1 for Windows"
+            VALUE "FileVersion", APP_VERSION
+            VALUE "InternalName", "URAL1"
+            VALUE "LegalCopyright", "Copyright (c) 2026 Danila Sukharev"
+            VALUE "OriginalFilename", "URAL1.EXE"
+            VALUE "ProductName", "Ural-1 for Windows"
+            VALUE "ProductVersion", APP_VERSION
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1252
+    END
+END
+
 50 DIALOG 0,0,350,207
 STYLE DS_MODALFRAME | DS_CENTER | WS_CAPTION | WS_SYSMENU | WS_POPUP
 CAPTION "Operating Ural-1"
@@ -27,10 +58,10 @@ CAPTION "About Ural-1"
 FONT 8, "MS Sans Serif"
 BEGIN
     CONTROL "", 61, "STATIC", SS_OWNERDRAW, 8, 8, 276, 80
-    CTEXT "Ural-1 for Windows     /     Operator console 1957, No. 009", -1, 6, 94, 280, 11
+    CTEXT ABOUT_LINE, -1, 6, 94, 280, 11
     CTEXT "Drawn from Smolnikov (1961), foldouts II.7 and II.8.", -1, 6, 109, 280, 11
     CTEXT "Danila's Archive of Computing   |   dac-emulation", -1, 6, 124, 280, 11
-    CTEXT "Built with Open Watcom 2. See NOTICE.md for credits.", -1, 6, 139, 280, 11
+    CTEXT "Built with Open Watcom 2. See NOTICE.TXT for credits.", -1, 6, 139, 280, 11
     PUSHBUTTON "&Operating instructions", 62, 8, 165, 104, 18
     DEFPUSHBUTTON "Close", IDOK, 224, 165, 60, 18
 END

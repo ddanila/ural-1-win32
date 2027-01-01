@@ -262,7 +262,7 @@ following. No animation offsets enter text exports or saved sessions.
 ## Verification
 
 Run `make check` from the repository root. The Watcom executable is a
-551,936-byte i386 Windows GUI program with subsystem version 4.0.
+552,448-byte i386 Windows GUI program with subsystem version 4.0.
 The audit checks all six icon sets in the executable at 16 and 32 pixels and both 4 and 8 bits per pixel.
 The audit of 175 imports covers KERNEL32, USER32, GDI32 and COMDLG32. The
 object checks cover the CPU, session, storage, printer, sound, renderer and

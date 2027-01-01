@@ -5,7 +5,7 @@ CORE = third_party/dac-emulation/machines/ural1
 FLAGS = -q -bt=nt -3r -fpc -os -w4 -we -za99 -i=$(CORE)
 COMMON = build/sound.obj build/views.obj build/cpu.obj build/session.obj build/media.obj build/printer.obj build/decks.obj build/debug.obj build/snapshot.obj build/catalog.obj build/example.obj
 EXE = build/URAL1.EXE
-.PHONY: all clean check run bootstrap
+.PHONY: all clean check run bootstrap dist
 all: $(EXE)
 bootstrap:
 	git submodule update --init third_party/dac-emulation
@@ -20,7 +20,10 @@ build/%.obj: src/%.c src/console.h src/session.h src/library.h src/debug.h $(COR
 build/lamp.ico: src/icon.py | build
 	python3 $<
 
-build/app.res: src/app.rc build/lamp.ico
+build/version.h: VERSION tools/version.py | build
+	python3 tools/version.py
+
+build/app.res: src/app.rc build/lamp.ico build/version.h
 	wrc -q -r -bt=nt -fo=$@ $<
 
 build/cpu.obj: $(CORE)/ural1.c $(CORE)/ural1.h | build
@@ -38,7 +41,11 @@ $(EXE): build/reference.obj build/inspector.obj build/library.obj build/main.obj
 run: all
 	wine32 $(EXE)
 
-check: all build/effects.exe build/inspect.exe build/jobs.exe build/stress.exe build/operator.exe build/compare.exe build/reference
+dist: all
+	python3 tools/dist.py
+	python3 tests/dist.py
+
+check: dist build/effects.exe build/inspect.exe build/jobs.exe build/stress.exe build/operator.exe build/compare.exe build/reference
 	python3 tests/check.py $(EXE)
 	bash tests/smoke.sh
 
