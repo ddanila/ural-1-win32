@@ -261,6 +261,34 @@ following. No animation offsets enter text exports or saved sessions.
 
 ## Verification
 
+### Release 1.0.0
+
+A clean checkout initialized the pinned core, downloaded and verified
+Open Watcom 2 and built the executable. The distribution checks compare
+the PE file and product versions with `VERSION`, check the About line,
+verify the offline documentation links and recompute both archive hashes.
+Use the published checksums for the distributed files. The Watcom linker
+writes timestamps, so a separate build can have a different hash.
+
+For the Windows 95 checks, the host extracted `URAL1.ZIP` and copied its
+four files to a 1.44 MB floppy image for each QEMU guest. Both copies of
+the executable matched the clean build byte for byte. On English Windows
+95 4.00.950, [Explorer](win95-version.png) showed file version 1.0.0.0
+and [About](about.png) showed 1.0.0. The [quick start](win95-readme.png)
+opened in Notepad.
+
+At 640 × 480 with 16 colors, Division printed `320000000000` and halted
+at `0016`. Restoring a saved session returned to PC `0000`, then typing
+`221345` and stepping reached `1345`. At 1024 × 768 with 256 colors,
+Addition, Loop and `lib-sqrt` reached Verified. Relaunching restored the
+Operator layout. Magnetic recording halted at `0033`. Reopening the
+saved tape and running playback printed `320000000000` and halted at
+`0030`, with 19 entries in the debugger trace.
+The extracted build also ran at 120 dpi in Wine with
+the standard and alternate system colors.
+
+### Regression checks
+
 Run `make check` from the repository root. The Watcom executable is a
 552,448-byte i386 Windows GUI program with subsystem version 4.0.
 The audit checks all six icon sets in the executable at 16 and 32 pixels and both 4 and 8 bits per pixel.
